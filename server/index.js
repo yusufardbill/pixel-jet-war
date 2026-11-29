@@ -52,6 +52,7 @@ function handleChat(rawUser, comment, source) {
     if (source === 'sim') console.log(`[block] @${user.uniqueId} diblok`);
     return;
   }
+  console.log(`[join] @${user.uniqueId} → ${cmd.team}${source === 'sim' ? ' (sim)' : ''}`);
   emitGame({
     type: 'join',
     userId: user.userId,

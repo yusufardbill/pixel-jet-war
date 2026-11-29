@@ -9,21 +9,42 @@ const BACKOFF_MIN_MS = 2000;
 const BACKOFF_MAX_MS = 60000;
 const DEDUP_WINDOW_MS = 30000;
 
-/** Ambil data user yang relevan dari event mentah (v2: data.user = proto User). */
+const firstUrl = (img) => img?.urlList?.[0] || img?.url?.[0] || img?.urls?.[0] || null;
+
+/**
+ * Ambil data user dari event mentah. TikTok mengirim dua bentuk skema:
+ *  - definisi tipe library (proto v2): user.userId / uniqueId / profilePicture.url[]
+ *  - yang terlihat di live asli (29 Nov 2026): user.id / displayId / avatarThumb.urlList[]
+ * Keduanya didukung.
+ */
 export function extractUser(raw) {
-  const u = raw?.user ?? {};
+  const u = raw?.user ?? raw?.userInfo ?? {};
   const avatarUrl =
-    u.profilePicture?.url?.[0] ||
-    u.profilePicture?.urls?.[0] ||
-    u.avatarThumb?.url?.[0] ||
+    firstUrl(u.profilePicture) ||
+    firstUrl(u.avatarThumb) ||
+    firstUrl(u.avatarMedium) ||
+    firstUrl(u.avatarJpg) ||
     u.profilePictureUrl ||
     null;
+  const userId = String(u.userId || u.id || u.idStr || raw?.userId || '');
+  const uniqueId = String(u.uniqueId || u.displayId || u.username || '');
   return {
-    userId: String(u.userId ?? u.id ?? u.uniqueId ?? ''),
-    uniqueId: String(u.uniqueId ?? ''),
-    nickname: String(u.nickname ?? u.uniqueId ?? ''),
+    userId,
+    uniqueId: uniqueId || (u.nickname ? String(u.nickname) : ''),
+    nickname: String(u.nickname || uniqueId || ''),
     avatarUrl,
   };
+}
+
+/** Isi komen: `comment` (skema library) atau `content` (skema live asli). */
+export function extractComment(raw) {
+  return String(raw?.comment ?? raw?.content ?? '');
+}
+
+/** Jumlah like dalam satu event: `likeCount` (library) atau `count` (skema lain). */
+export function extractLikeCount(raw) {
+  const n = Number(raw?.likeCount ?? raw?.count ?? raw?.likeCnt ?? 1);
+  return Number.isFinite(n) && n > 0 ? n : 1;
 }
 
 export class TikTokBridge extends EventEmitter {
@@ -137,13 +158,13 @@ export class TikTokBridge extends EventEmitter {
       const msgId = data?.common?.msgId ? String(data.common.msgId) : null;
       if (this.isDuplicate(msgId)) return;
       this.status.lastEventAt = Date.now();
-      this.emit('chat', { user: extractUser(data), comment: String(data?.comment ?? '') });
+      this.emit('chat', { user: extractUser(data), comment: extractComment(data) });
     });
 
     conn.on(WebcastEvent.LIKE, (data) => {
       this.logRaw('like', data);
       this.status.lastEventAt = Date.now();
-      const count = Math.max(1, Number(data?.likeCount) || 1);
+      const count = extractLikeCount(data);
       this.emit('like', { user: extractUser(data), count });
     });
 
