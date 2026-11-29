@@ -1,9 +1,9 @@
 // Tunable gameplay (TRD §6.2). Bisa di-override lewat query string, mis. ?ROUND_DURATION_S=60
 export const CONFIG = {
-  MAX_HP: 5,
+  MAX_HP: 15, // TRD: 5 — dinaikkan; simulasi: umur pesawat ~5 dtk → ~20 dtk (rata-rata)
   BULLET_DAMAGE: 1,
   AMMO_CAP: 10,
-  FIRE_INTERVAL_MS: 200,
+  FIRE_INTERVAL_MS: 400, // TRD: 200 — diperlambat supaya 1 paket like tidak langsung membunuh
   BULLET_SPEED: 900,
   BULLET_LIFETIME_MS: 2500,
   AIM_SPREAD_DEG: 4, // TRD: 6 — diturunkan supaya hit rate live sepi ~70% (hasil simulasi)
@@ -14,7 +14,11 @@ export const CONFIG = {
   MAX_PLANES_PER_TEAM: 25,
   QUEUE_EXPIRE_MS: 120000,
   ROUND_DURATION_S: 300,
-  ROUND_TARGET_KILLS: 50,
+  // Target kill ronde menyesuaikan jumlah pemain: maks(MIN, PER_PLAYER × pemain terbanyak ronde ini).
+  // TRD: tetap 50 — di live ramai ronde jadi selesai ±1 menit. Target hanya naik, tidak turun.
+  ROUND_TARGET_MIN_KILLS: 30,
+  ROUND_KILLS_PER_PLAYER: 4,
+  HP_BAR_SEGMENTS: 5,
   ROUND_END_SCREEN_MS: 8000,
   SUDDEN_DEATH_S: 30,
   BOTS_ENABLED: true,

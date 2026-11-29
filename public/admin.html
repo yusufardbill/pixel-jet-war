@@ -46,6 +46,42 @@
       </section>
 
       <section class="card">
+        <h2>Audio</h2>
+        <div class="row">
+          <label class="wide">Efek suara <input id="sfxVol" type="range" min="0" max="100" /> <b id="sfxVolTxt"></b></label>
+        </div>
+        <div class="row">
+          <span class="muted">Tes efek:</span>
+          <button data-sfx="shoot">Tembak</button>
+          <button data-sfx="explode">Ledakan</button>
+          <button data-sfx="roundStart">Ronde mulai</button>
+          <button data-sfx="roundEnd">Ronde selesai</button>
+          <button data-sfx="tick">Countdown</button>
+        </div>
+
+        <h3>Lagu latar</h3>
+        <div class="row">
+          <button id="musicToggle" class="primary">▶ Putar</button>
+          <button id="musicNext">⏭ Lagu berikutnya</button>
+          <label><input id="shuffle" type="checkbox" /> Acak</label>
+        </div>
+        <div class="row">
+          <label class="wide">Volume lagu <input id="musicVol" type="range" min="0" max="100" /> <b id="musicVolTxt"></b></label>
+        </div>
+        <p class="muted">
+          Volume lagu dikunci otomatis selalu lebih pelan dari efek (tembak, ledakan, ronde mulai/selesai) dan ikut turun
+          kalau volume efek diturunkan. Saat ledakan & pergantian ronde lagu otomatis mengecil sebentar.
+        </p>
+        <div class="row">
+          <input id="musicFile" type="file" accept="audio/*,.mp3,.ogg,.wav,.m4a,.aac,.opus,.flac,.webm" multiple />
+          <button id="upload">Upload</button>
+        </div>
+        <p id="uploadSt" class="muted"></p>
+        <ul id="tracks" class="tracks"></ul>
+        <p class="muted">Halaman game harus dibuka minimal sekali dengan audio aktif. Di OBS centang <i>Control audio via OBS</i> pada Browser Source.</p>
+      </section>
+
+      <section class="card">
         <h2>Leaderboard all-time</h2>
         <button id="lbRefresh">Refresh</button>
         <ol id="lb"></ol>
@@ -129,6 +165,78 @@
       }
       const escape = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
       $('lbRefresh').onclick = loadLb;
+
+      // ---------------- audio ----------------
+      let audioSt = { tracks: [] };
+      const setAudio = (patch) => socket.emit('admin:audio', patch);
+      function paintAudio() {
+        const a = audioSt;
+        if (document.activeElement !== $('sfxVol')) $('sfxVol').value = Math.round(a.sfxVolume * 100);
+        if (document.activeElement !== $('musicVol')) $('musicVol').value = Math.round(a.musicVolume * 100);
+        $('sfxVolTxt').textContent = Math.round(a.sfxVolume * 100) + '%';
+        $('musicVolTxt').textContent = Math.round(a.musicVolume * 100) + '%';
+        $('shuffle').checked = !!a.shuffle;
+        $('musicToggle').textContent = a.playing ? '⏸ Jeda' : '▶ Putar';
+        $('musicToggle').disabled = !a.tracks.length;
+        $('musicNext').disabled = a.tracks.length < 2;
+        const ul = $('tracks');
+        ul.innerHTML = '';
+        if (!a.tracks.length) ul.innerHTML = '<li class="muted">Belum ada lagu. Upload file audio di atas.</li>';
+        for (const t of a.tracks) {
+          const li = document.createElement('li');
+          if (t === a.track) li.className = 'current';
+          const name = document.createElement('span');
+          name.textContent = (t === a.track ? (a.playing ? '♪ ' : '❚❚ ') : '') + t;
+          const play = document.createElement('button');
+          play.textContent = '▶';
+          play.title = 'Putar lagu ini';
+          play.onclick = () => setAudio({ track: t, playing: true });
+          const del = document.createElement('button');
+          del.textContent = '🗑';
+          del.className = 'danger';
+          del.title = 'Hapus';
+          del.onclick = () => confirm(`Hapus "${t}"?`) && socket.emit('admin:musicDelete', t);
+          li.append(name, play, del);
+          ul.appendChild(li);
+        }
+      }
+      socket.on('audio:state', (a) => {
+        audioSt = a;
+        paintAudio();
+      });
+      $('sfxVol').oninput = (e) => setAudio({ sfxVolume: e.target.value / 100 });
+      $('musicVol').oninput = (e) => setAudio({ musicVolume: e.target.value / 100 });
+      $('shuffle').onchange = (e) => setAudio({ shuffle: e.target.checked });
+      $('musicToggle').onclick = () => setAudio({ playing: !audioSt.playing });
+      $('musicNext').onclick = () => {
+        const t = audioSt.tracks;
+        if (t.length < 2) return;
+        let next;
+        if (audioSt.shuffle) do next = t[(Math.random() * t.length) | 0]; while (next === audioSt.track);
+        else next = t[(t.indexOf(audioSt.track) + 1) % t.length];
+        setAudio({ track: next, playing: true });
+      };
+      document.querySelectorAll('[data-sfx]').forEach((b) => (b.onclick = () => socket.emit('admin:sfxTest', b.dataset.sfx)));
+
+      $('upload').onclick = async () => {
+        const files = [...$('musicFile').files];
+        if (!files.length) return;
+        for (const f of files) {
+          $('uploadSt').textContent = `Mengupload ${f.name}…`;
+          try {
+            const r = await fetch(`/api/music?token=${encodeURIComponent(token)}&name=${encodeURIComponent(f.name)}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/octet-stream' },
+              body: f,
+            });
+            const j = await r.json().catch(() => ({}));
+            $('uploadSt').textContent = r.ok ? `✔ ${j.name} terupload` : `✖ ${f.name}: ${j.error || r.status}`;
+          } catch (e) {
+            $('uploadSt').textContent = `✖ ${f.name}: ${e.message}`;
+          }
+        }
+        $('musicFile').value = '';
+      };
       socket.on('connect', loadLb);
     </script>
   </body>

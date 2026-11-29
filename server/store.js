@@ -122,3 +122,70 @@ export function clearSnapshot() {
     fs.rmSync(FILES.snapshot, { force: true });
   } catch {}
 }
+
+// ---------- audio (lagu latar + volume) ----------
+export const MUSIC_DIR = path.join(config.dataDir, 'music');
+fs.mkdirSync(MUSIC_DIR, { recursive: true });
+const AUDIO_FILE = path.join(config.dataDir, 'audio.json');
+export const MUSIC_EXT = ['.mp3', '.ogg', '.oga', '.wav', '.m4a', '.aac', '.webm', '.opus', '.flac'];
+
+let audioState = {
+  sfxVolume: 0.8,
+  musicVolume: 0.7,
+  track: null,
+  playing: false,
+  shuffle: true,
+  ...readJson(AUDIO_FILE, {}),
+};
+
+export function listTracks() {
+  try {
+    return fs
+      .readdirSync(MUSIC_DIR)
+      .filter((f) => MUSIC_EXT.includes(path.extname(f).toLowerCase()))
+      .sort((a, b) => a.localeCompare(b));
+  } catch {
+    return [];
+  }
+}
+
+export function getAudioState() {
+  const tracks = listTracks();
+  const s = { ...audioState, tracks };
+  if (s.track && !tracks.includes(s.track)) s.track = null;
+  return s;
+}
+
+const num01 = (v, d) => (Number.isFinite(Number(v)) ? Math.max(0, Math.min(1, Number(v))) : d);
+
+export function patchAudioState(patch = {}) {
+  const tracks = listTracks();
+  const next = { ...audioState };
+  if ('sfxVolume' in patch) next.sfxVolume = num01(patch.sfxVolume, next.sfxVolume);
+  if ('musicVolume' in patch) next.musicVolume = num01(patch.musicVolume, next.musicVolume);
+  if ('playing' in patch) next.playing = !!patch.playing;
+  if ('shuffle' in patch) next.shuffle = !!patch.shuffle;
+  if ('track' in patch) next.track = tracks.includes(patch.track) ? patch.track : null;
+  if (next.playing && !next.track && tracks.length) next.track = tracks[0];
+  audioState = next;
+  try {
+    writeJsonAtomic(AUDIO_FILE, audioState);
+  } catch (e) {
+    console.error('[store] gagal tulis audio.json', e.message);
+  }
+  return getAudioState();
+}
+
+/** Nama file aman: huruf/angka/spasi/-_. saja, ekstensi audio yang diizinkan. */
+export function safeTrackName(name) {
+  const base = path.basename(String(name || '')).normalize('NFKC');
+  const ext = path.extname(base).toLowerCase();
+  if (!MUSIC_EXT.includes(ext)) return null;
+  const stem = base
+    .slice(0, -ext.length)
+    .replace(/[^\p{L}\p{N} _.-]/gu, '_')
+    .replace(/^\.+/, '')
+    .trim()
+    .slice(0, 80);
+  return stem ? stem + ext : null;
+}

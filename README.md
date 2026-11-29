@@ -23,6 +23,13 @@ Server mencetak tiga URL:
 Tunable gameplay ada di `public/js/config.js`. Semua key bisa di-override lewat query string untuk tes cepat, misalnya:
 `/?ROUND_DURATION_S=60&SHOW_FPS=1&TEAM_A_NAME=TIM%20KOPI`.
 
+## Audio
+
+- **Efek suara** (tembak, kena, ledakan, join, countdown 10 detik terakhir, ronde mulai/selesai, sudden death) disintesis langsung di browser, jadi tidak perlu file aset.
+- **Lagu latar**: buka Admin, masuk ke kartu **Audio**, upload file (`mp3/ogg/wav/m4a/aac/opus/flac/webm`, maks 40 MB), lalu klik ▶. Lagu disimpan di `data/music/` (ikut volume Docker). Kalau lagunya lebih dari satu, playlist berputar otomatis (urut atau acak).
+- **Lagu selalu lebih pelan dari efek.** Jalur lagu: limiter (menormalkan lagu keras/pelan) → gain yang dibatasi relatif ke volume efek → ducking otomatis saat ledakan/ronde mulai/selesai. Hasil ukur di Chrome dengan lagu full-scale: lagu −24 dB RMS, tembak −18.5, ledakan & ronde ±−10.
+- **OBS**: centang *Control audio via OBS* di Browser Source. Di browser biasa, klik halaman game sekali untuk mengaktifkan suara (ada indikator 🔇).
+
 ## Tes
 
 ```bash
@@ -44,13 +51,15 @@ Mount `/app/data` supaya `leaderboard.json`, `snapshot.json`, dan `blocklist.jso
 ```
 server/   index.js (express + socket.io), tiktok.js, commands.js, config.js, store.js
 public/   index.html (game), admin.html, sim.html, panel.css
-public/js main.js, game.js, entities.js, orbit.js, render.js, avatars.js, sprites.js, config.js
+public/js main.js, game.js, entities.js, orbit.js, render.js, avatars.js, sprites.js, audio.js, config.js
 test/     commands.test.js, game.test.js, e2e.manual.mjs
-data/     blocklist.json (+ leaderboard/snapshot saat runtime)
+data/     blocklist.json (+ leaderboard, snapshot, audio.json, music/ saat runtime)
 ```
 
 ## Perbedaan dari TRD
 
+- **HP 15** (TRD: 5) dan **tembak tiap 400 ms** (TRD: 200). Hasil simulasi pola like realistis: dengan angka TRD, umur pesawat hanya ~5 detik (3 detik di luar spawn shield). Dengan angka baru, rata-rata ~21 detik. Bar HP tetap 5 segmen (1 segmen = 3 HP, bisa terisi sebagian).
+- **Target kill ronde dinamis**: `maks(30, 4 × pemain terbanyak di ronde itu)` (TRD: tetap 50). Dengan target 50, live ramai selesai dalam ±1 menit. Dengan target dinamis, simulasi memberi ronde ±3,5–4,5 menit di semua ukuran live, dengan timer 5 menit sebagai batas. Target hanya naik selama ronde berjalan. Atur lewat `ROUND_TARGET_MIN_KILLS` dan `ROUND_KILLS_PER_PLAYER`.
 - `AIM_SPREAD_DEG` diturunkan dari 6 ke **4**, ditambah `AIM_LEAD` 0.5 (sebagian prediksi gerak target, peluru tetap lurus). Dengan nilai TRD, simulasi memberi hit rate hanya ~47% saat live sepi. Dengan tuning ini (di arena yang sudah diperbesar) hit rate ~63% (sepi) sampai ~77% (ramai).
 - **Arena diperbesar**: full width (margin 24px, TRD: kanan 160) dan sampai y=1640 (TRD: 1340). Zona B 430–1015, zona A 1055–1640. Konsekuensinya, sebagian pesawat di bawah/kanan-bawah bisa tertimpa kolom komen & tombol TikTok. Info penting (skor, timer, leaderboard) tetap di atas arena. Kalibrasi via `SAFE_*`/`ZONE_*` di `config.js` setelah tes live.
 - **Leaderboard top 3** jadi strip horizontal di luar arena, di bawah banner instruksi.

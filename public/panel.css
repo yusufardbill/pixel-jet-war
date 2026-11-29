@@ -170,3 +170,53 @@ code {
 ol {
   padding-left: 20px;
 }
+h3 {
+  font-size: 14px;
+  margin: 18px 0 6px;
+}
+label.wide {
+  flex: 1 1 100%;
+}
+input[type='range'] {
+  flex: 1;
+  padding: 0;
+  accent-color: var(--accent);
+}
+input[type='file'] {
+  padding: 6px;
+}
+input[type='checkbox'] {
+  flex: none;
+  width: auto;
+  accent-color: var(--accent);
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.tracks {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+}
+.tracks li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.tracks li span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tracks li.current span {
+  color: var(--accent);
+  font-weight: 600;
+}
+.tracks button {
+  padding: 4px 10px;
+}

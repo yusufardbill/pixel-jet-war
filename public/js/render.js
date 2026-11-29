@@ -143,6 +143,7 @@ export class Renderer {
     this.drawCountdown(game, now);
     if (game.round.phase === 'end') this.drawRoundEnd(game, now);
     if (info.offline) this.drawOffline();
+    if (info.audioLocked) this.drawAudioLocked(now);
     if (CONFIG.SHOW_FPS) this.drawFps(game);
   }
 
@@ -211,19 +212,27 @@ export class Renderer {
     // badge: avatar + nama (cache offscreen)
     this.drawBadge(p);
 
-    // HP bar 5 segmen
+    // HP bar: selalu 5 segmen; tiap segmen = MAX_HP/5 HP, segmen terakhir bisa terisi sebagian
+    const segs = CONFIG.HP_BAR_SEGMENTS;
     const segW = 12;
     const gap = 3;
-    const total = CONFIG.MAX_HP * segW + (CONFIG.MAX_HP - 1) * gap;
+    const total = segs * segW + (segs - 1) * gap;
     const bx = Math.round(p.x - total / 2);
     const by = Math.round(p.y - 44);
-    const ratio = p.hp / CONFIG.MAX_HP;
+    const ratio = Math.max(0, p.hp / CONFIG.MAX_HP);
     const hpCol = ratio > 0.6 ? '#4ade4a' : ratio > 0.3 ? '#ffd23f' : '#ff4040';
+    const filled = ratio * segs; // mis. 3.67 segmen
     ctx.fillStyle = '#0b0d1a';
     ctx.fillRect(bx - 3, by - 3, total + 6, 14);
-    for (let i = 0; i < CONFIG.MAX_HP; i++) {
-      ctx.fillStyle = i < p.hp ? hpCol : '#33384d';
-      ctx.fillRect(bx + i * (segW + gap), by, segW, 8);
+    for (let i = 0; i < segs; i++) {
+      const x = bx + i * (segW + gap);
+      ctx.fillStyle = '#33384d';
+      ctx.fillRect(x, by, segW, 8);
+      const part = Math.max(0, Math.min(1, filled - i));
+      if (part > 0) {
+        ctx.fillStyle = hpCol;
+        ctx.fillRect(x, by, Math.max(2, Math.round((segW * part) / 2) * 2), 8); // kelipatan 2px biar tetap pixel
+      }
     }
 
     // ammo pips kecil di bawah pesawat
@@ -314,7 +323,7 @@ export class Renderer {
     ctx.textAlign = 'center';
     ctx.font = `16px ${HUD_FONT}`;
     ctx.fillStyle = '#9aa6c8';
-    const sub = r.phase === 'sudden' ? 'SUDDEN DEATH' : r.phase === 'end' ? 'RONDE SELESAI' : `RONDE ${r.number} · ${CONFIG.ROUND_TARGET_KILLS} KILL`;
+    const sub = r.phase === 'sudden' ? 'SUDDEN DEATH' : r.phase === 'end' ? 'RONDE SELESAI' : `RONDE ${r.number} · TARGET ${game.targetKills()}`;
     ctx.fillText(sub, cx, top + 14);
     ctx.font = `40px ${HUD_FONT}`;
     ctx.fillStyle = pulse ? '#ff4040' : hot ? '#ffd23f' : '#ffffff';
@@ -601,6 +610,17 @@ export class Renderer {
     const ctx = this.ctx;
     ctx.fillStyle = '#ff4040';
     ctx.fillRect(W - CONFIG.SAFE_RIGHT - 20, CONFIG.SAFE_TOP - 24, 12, 12);
+  }
+
+  drawAudioLocked(now) {
+    // Hanya muncul di browser biasa (autoplay diblokir). Di OBS audio langsung aktif.
+    if (Math.floor(now / 600) % 2) return;
+    const ctx = this.ctx;
+    ctx.font = `16px ${HUD_FONT}`;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#ffd23f';
+    ctx.fillText('🔇 KLIK UNTUK SUARA', W - CONFIG.SAFE_RIGHT - 30, CONFIG.SAFE_TOP - 40);
   }
 
   drawFps(game) {

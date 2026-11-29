@@ -90,7 +90,7 @@ test('ammo di-cap 10', () => {
   assert.equal(g.planes.get('u1').ammo, CONFIG.AMMO_CAP); // tidak ada target → ammo tersimpan
 });
 
-test('5 hit → meledak, skor kubu lawan +1, HP penembak tidak berubah, bisa rejoin kubu lain', () => {
+test('MAX_HP hit → meledak, skor kubu lawan +1, HP penembak tidak berubah, bisa rejoin kubu lain', () => {
   const g = newGame();
   join(g, 'killer', 'A');
   join(g, 'victim', 'B');
@@ -103,7 +103,7 @@ test('5 hit → meledak, skor kubu lawan +1, HP penembak tidak berubah, bisa rej
   // tembak langsung tanpa spread supaya deterministik
   const spread = CONFIG.AIM_SPREAD_DEG;
   CONFIG.AIM_SPREAD_DEG = 0;
-  for (let i = 0; i < 5 && g.planes.has('victim'); i++) {
+  for (let i = 0; i < CONFIG.MAX_HP && g.planes.has('victim'); i++) {
     g.fire(killer, victim);
     run(g, 2);
   }
@@ -165,7 +165,7 @@ test('ronde berakhir karena target kill → layar akhir → ronde baru reset sko
   join(g, 'k', 'A');
   g.tick(STEP);
   g.planes.get('k').hp = 2;
-  g.scores.A = CONFIG.ROUND_TARGET_KILLS - 1;
+  g.scores.A = g.targetKills() - 1;
   join(g, 'v', 'B');
   g.tick(STEP);
   run(g, 2.1);
@@ -229,4 +229,22 @@ test('stress: 50 pesawat + spam like 10 menit simulasi tanpa error', () => {
     assert.ok(g.planes.size <= CONFIG.MAX_PLANES_PER_TEAM * 2 + CONFIG.BOT_MIN_PER_TEAM * 2);
   }
   assert.ok(g.round.number > 1, 'ronde sempat berganti');
+});
+
+test('target kill ronde: minimal 30, naik 4×pemain terbanyak, tidak turun saat pemain mati', () => {
+  const g = newGame();
+  assert.equal(g.targetKills(), CONFIG.ROUND_TARGET_MIN_KILLS);
+  for (let i = 0; i < 20; i++) join(g, `t${i}`, i % 2 ? 'A' : 'B');
+  g.tick(STEP);
+  assert.equal(g.targetKills(), 20 * CONFIG.ROUND_KILLS_PER_PLAYER);
+  g.handleAdmin({ action: 'clearAll' });
+  g.tick(STEP);
+  assert.equal(g.targetKills(), 20 * CONFIG.ROUND_KILLS_PER_PLAYER);
+  g.startRound();
+  g.tick(STEP);
+  assert.equal(g.targetKills(), CONFIG.ROUND_TARGET_MIN_KILLS, 'reset di ronde baru');
+});
+
+test('HP bar: MAX_HP habis tepat setelah MAX_HP peluru', () => {
+  assert.equal(CONFIG.MAX_HP % CONFIG.HP_BAR_SEGMENTS, 0, 'MAX_HP sebaiknya kelipatan jumlah segmen');
 });

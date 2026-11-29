@@ -23,7 +23,7 @@ export class Game {
     this.lastTeam = new Map(); // userId → team (ronde ini)
     this.roundKills = new Map(); // userId → { uniqueId, team, kills }
     this.scores = { A: 0, B: 0 };
-    this.round = { number: 0, phase: 'play', timeLeft: 0, endUntil: 0, winner: null, mvp: null };
+    this.round = { number: 0, phase: 'play', timeLeft: 0, endUntil: 0, winner: null, mvp: null, peakPlayers: 0 };
     this.botsEnabled = CONFIG.BOTS_ENABLED;
     this.botSpawnAt = { A: 0, B: 0 };
     this.lastLikeHintAt = -Infinity;
@@ -37,6 +37,9 @@ export class Game {
 
     /** callback(roundSummary) — dipasang main.js untuk kirim ke server */
     this.onRoundEnd = null;
+    /** callback(name, data) — hook efek suara (audio.js) */
+    this.onSound = null;
+    this.lastTickSec = null;
 
     this.startRound();
   }
@@ -88,6 +91,16 @@ export class Game {
     this.spawn({ ...ev, team });
   }
 
+  /** Target kill ronde: maks(MIN, PER_PLAYER × pemain asli terbanyak di ronde ini). */
+  targetKills() {
+    return Math.max(CONFIG.ROUND_TARGET_MIN_KILLS, CONFIG.ROUND_KILLS_PER_PLAYER * this.round.peakPlayers);
+  }
+
+  updatePeakPlayers() {
+    const n = this.realCount('A') + this.realCount('B');
+    if (n > this.round.peakPlayers) this.round.peakPlayers = n;
+  }
+
   smallerTeam() {
     const a = this.realCount('A') + this.queue.A.length;
     const b = this.realCount('B') + this.queue.B.length;
@@ -130,7 +143,10 @@ export class Game {
         this.roundKills.set(plane.id, { uniqueId: plane.uniqueId, team, kills: 0 });
       }
       this.roundKills.get(plane.id).team = team;
-      if (!opts.silent) this.toast(`✈ @${short(plane.uniqueId)} gabung ${teamName(team)}`, team);
+      if (!opts.silent) {
+        this.toast(`✈ @${short(plane.uniqueId)} gabung ${teamName(team)}`, team);
+        this.sound('join', { team });
+      }
     }
     return plane;
   }
@@ -186,6 +202,14 @@ export class Game {
   }
 
   // ------------------------------------------------------------------ helpers
+  sound(name, data) {
+    try {
+      this.onSound?.(name, data);
+    } catch (e) {
+      console.warn('sound error', e);
+    }
+  }
+
   toast(text, team) {
     this.toasts.push({ text, team, until: this.time + CONFIG.TOAST_TTL_MS, born: this.time });
     while (this.toasts.length > CONFIG.TOAST_MAX) this.toasts.shift();
@@ -252,6 +276,7 @@ export class Game {
         now: this.time,
       }),
     );
+    this.sound('shoot', { team: p.team });
     p.muzzleUntil = this.time + 60;
     p.muzzleAngle = angle;
   }
@@ -263,6 +288,9 @@ export class Game {
     this.round.timeLeft = CONFIG.ROUND_DURATION_S * 1000;
     this.round.winner = null;
     this.round.mvp = null;
+    this.round.peakPlayers = 0;
+    this.lastTickSec = null;
+    this.sound('roundStart');
     this.scores = { A: 0, B: 0 };
     this.roundKills.clear();
     this.lastTeam.clear();
@@ -288,6 +316,7 @@ export class Game {
     this.round.endUntil = this.time + CONFIG.ROUND_END_SCREEN_MS;
     this.bullets = [];
     for (const p of this.planes.values()) p.ammo = 0;
+    this.sound('roundEnd', { winner });
     if (mvp) requestAvatar(mvp.userId, this.planes.get(mvp.userId)?.avatarUrl);
     this.onRoundEnd?.({
       round: this.round.number,
@@ -305,12 +334,19 @@ export class Game {
       return;
     }
     r.timeLeft -= dtMs;
+    const secs = Math.ceil(r.timeLeft / 1000);
+    if (secs <= 10 && secs > 0 && secs !== this.lastTickSec) {
+      this.lastTickSec = secs;
+      this.sound('tick', { secs });
+    }
     if (r.timeLeft > 0) return;
     r.timeLeft = 0;
     if (r.phase === 'play') {
       if (this.scores.A === this.scores.B) {
         r.phase = 'sudden';
         r.timeLeft = CONFIG.SUDDEN_DEATH_S * 1000;
+        this.lastTickSec = null;
+        this.sound('suddenDeath');
         this.banners.push({ text: 'SUDDEN DEATH! KILL PERTAMA MENANG', until: this.time + 3000, big: true });
       } else {
         this.endRound(this.scores.A > this.scores.B ? 'A' : 'B');
@@ -327,6 +363,7 @@ export class Game {
     const colors = [TEAM_COLORS[victim.team].main, TEAM_COLORS[victim.team].light, '#ffd23f', '#ff8c1a', '#ffffff'];
     for (let i = 0; i < 22; i++) this.particles.push(new Particle(victim.x, victim.y, colors[i % colors.length], this.time));
     this.shake = Math.min(12, this.shake + 5);
+    this.sound('explode');
     this.cooldownUntil.set(victim.id, this.time + CONFIG.JOIN_COOLDOWN_MS);
 
     const scoring = !bullet.ownerIsBot || CONFIG.BOT_KILLS_COUNT;
@@ -354,7 +391,7 @@ export class Game {
     }
 
     if (this.round.phase === 'sudden' && scoring) this.endRound(bullet.team);
-    else if (this.round.phase === 'play' && this.scores[bullet.team] >= CONFIG.ROUND_TARGET_KILLS) {
+    else if (this.round.phase === 'play' && this.scores[bullet.team] >= this.targetKills()) {
       this.endRound(bullet.team);
     }
   }
@@ -404,6 +441,8 @@ export class Game {
     // 1. event
     this.processInbox();
 
+    this.updatePeakPlayers();
+
     // 2. orbit
     for (const p of this.planes.values()) p.update(now);
     this.retreats = this.retreats.filter((r) => r.update(dt));
@@ -446,6 +485,7 @@ export class Game {
         for (let i = 0; i < 3; i++) this.particles.push(new Particle(b.x, b.y, '#ffe9a8', now));
         // 6. kematian & skor (peluru pertama yang diproses dapat credit)
         if (p.hp <= 0) this.kill(p, b);
+        else this.sound('hit');
         break;
       }
     }
@@ -484,7 +524,12 @@ export class Game {
   snapshot() {
     return {
       v: 1,
-      round: { number: this.round.number, phase: this.round.phase, timeLeft: this.round.timeLeft },
+      round: {
+        number: this.round.number,
+        phase: this.round.phase,
+        timeLeft: this.round.timeLeft,
+        peakPlayers: this.round.peakPlayers,
+      },
       scores: { ...this.scores },
       roundKills: [...this.roundKills],
       planes: [...this.planes.values()]
@@ -511,6 +556,7 @@ export class Game {
     this.round.phase = s.round?.phase === 'sudden' ? 'sudden' : 'play';
     this.round.timeLeft = Math.max(1000, s.round?.timeLeft ?? CONFIG.ROUND_DURATION_S * 1000);
     if (s.round?.phase === 'end') this.round.timeLeft = CONFIG.ROUND_DURATION_S * 1000;
+    this.round.peakPlayers = s.round?.peakPlayers | 0;
     this.scores = { A: s.scores?.A | 0, B: s.scores?.B | 0 };
     this.roundKills = new Map(Array.isArray(s.roundKills) ? s.roundKills : []);
     for (const p of s.planes || []) {

@@ -1,5 +1,6 @@
 // Bootstrap: Express (static + admin/sim) + Socket.IO hub + TikTok bridge.
 import http from 'node:http';
+import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import express from 'express';
@@ -148,6 +149,35 @@ app.get('/avatar/:userId', async (req, res) => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// Lagu latar: file di data/music (ikut volume Docker), upload/hapus via admin.
+// ---------------------------------------------------------------------------
+app.use('/music', express.static(store.MUSIC_DIR, { fallthrough: false, maxAge: '1h' }));
+
+app.post(
+  '/api/music',
+  requireToken,
+  express.raw({ type: () => true, limit: '40mb' }),
+  (req, res) => {
+    const name = store.safeTrackName(req.query.name);
+    if (!name) return res.status(400).json({ error: `Format tidak didukung. Pakai: ${store.MUSIC_EXT.join(', ')}` });
+    if (!req.body?.length) return res.status(400).json({ error: 'File kosong' });
+    fs.writeFileSync(path.join(store.MUSIC_DIR, name), req.body);
+    broadcastAudio();
+    res.json({ ok: true, name });
+  },
+);
+
+app.use((err, _req, res, next) => {
+  if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'File terlalu besar (maks 40 MB)' });
+  next(err);
+});
+
+function broadcastAudio(state = store.getAudioState()) {
+  io.to('game').emit('audio:state', state);
+  io.to('admin').emit('audio:state', state);
+}
+
 app.use(express.static(config.publicDir, { index: 'index.html', extensions: ['html'] }));
 
 // ---------------------------------------------------------------------------
@@ -168,6 +198,7 @@ io.on('connection', (socket) => {
 
   if (role === 'game') {
     socket.join('game');
+    socket.emit('audio:state', store.getAudioState());
     // Game page boleh minta snapshot terakhir. Menulis snapshot/leaderboard hanya
     // untuk game page yang dibuka dengan ?token= (halaman publik hanya menerima).
     socket.on('game:hello', (ack) => {
@@ -178,6 +209,16 @@ io.on('connection', (socket) => {
         if (snap && typeof snap === 'object') store.saveSnapshot(snap);
       });
       socket.on('game:roundEnd', (round) => store.recordRound(round));
+      // Lagu selesai → server pilih berikutnya. Laporan ganda (OBS + tab preview) diabaikan
+      // karena hanya diproses kalau track yang dilaporkan == track aktif.
+      socket.on('audio:ended', (track) => {
+        const st = store.getAudioState();
+        if (!st.playing || track !== st.track || st.tracks.length < 2) return;
+        let next;
+        if (st.shuffle) do next = st.tracks[(Math.random() * st.tracks.length) | 0]; while (next === st.track);
+        else next = st.tracks[(st.tracks.indexOf(st.track) + 1) % st.tracks.length];
+        broadcastAudio(store.patchAudioState({ track: next }));
+      });
     }
     return;
   }
@@ -186,6 +227,28 @@ io.on('connection', (socket) => {
   socket.join('admin');
   socket.emit('server:status', tiktok.status);
   socket.emit('server:blocklist', store.getBlocklist());
+  socket.emit('audio:state', store.getAudioState());
+
+  socket.on('admin:audio', (patch) => {
+    if (!patch || typeof patch !== 'object') return;
+    broadcastAudio(store.patchAudioState(patch));
+  });
+
+  // efek tes dari admin (tanpa mengubah game)
+  socket.on('admin:sfxTest', (name) => {
+    const allowed = ['shoot', 'hit', 'explode', 'join', 'tick', 'roundStart', 'roundEnd', 'suddenDeath'];
+    if (allowed.includes(name)) io.to('game').emit('audio:test', name);
+  });
+
+  socket.on('admin:musicDelete', (name) => {
+    const safe = store.listTracks().find((t) => t === name);
+    if (!safe) return;
+    try {
+      fs.rmSync(path.join(store.MUSIC_DIR, safe), { force: true });
+    } catch {}
+    const st = store.getAudioState();
+    broadcastAudio(st.track === null && st.playing ? store.patchAudioState({ playing: false }) : st);
+  });
 
   socket.on('sim:chat', ({ uniqueId, comment } = {}) => {
     const id = String(uniqueId || '').replace(/^@/, '').slice(0, 24);

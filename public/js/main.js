@@ -3,6 +3,7 @@ import { CONFIG } from './config.js';
 import { buildSprites } from './sprites.js';
 import { Game } from './game.js';
 import { Renderer } from './render.js';
+import { audio } from './audio.js';
 
 const STEP = 1 / 60;
 const params = new URLSearchParams(location.search);
@@ -12,6 +13,12 @@ buildSprites();
 const canvas = document.getElementById('game');
 const game = new Game();
 let renderer = new Renderer(canvas);
+
+// Audio: OBS (CEF) mengizinkan autoplay; di browser biasa perlu 1 klik / tombol.
+audio.init();
+game.onSound = (name, data) => audio.play(name, data);
+// Halaman ber-token: server yang memilih lagu berikutnya (state admin tetap sinkron).
+audio.onEnded = (track) => (canPersist && online ? socket.emit('audio:ended', track) : audio.nextTrack());
 
 // Font pixel mungkin belum termuat saat bootstrap → rebuild bg & label setelah siap.
 document.fonts?.ready.then(() => {
@@ -42,6 +49,8 @@ socket.on('connect', () => {
 });
 socket.on('disconnect', () => (online = false));
 socket.on('game:event', (ev) => game.push(ev));
+socket.on('audio:state', (s) => audio.setState(s));
+socket.on('audio:test', (name) => audio.play(name, { team: Math.random() < 0.5 ? 'A' : 'B', secs: 5, winner: 'A' }));
 
 game.onRoundEnd = (summary) => {
   if (canPersist) socket.emit('game:roundEnd', summary);
@@ -66,7 +75,7 @@ function frame(t) {
     game.tick(STEP);
     acc -= STEP;
   }
-  renderer.draw(game, { dt, offline: !online });
+  renderer.draw(game, { dt, offline: !online, audioLocked: audio.locked });
 
   fpsFrames++;
   if (t - fpsT >= 500) {
@@ -80,3 +89,4 @@ requestAnimationFrame(frame);
 
 // debug di console
 window.__game = game;
+window.__audio = audio;
