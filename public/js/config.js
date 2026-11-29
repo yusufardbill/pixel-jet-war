@@ -22,7 +22,11 @@ export const CONFIG = {
   ROUND_END_SCREEN_MS: 8000,
   SUDDEN_DEATH_S: 30,
   BOTS_ENABLED: true,
-  BOT_MIN_PER_TEAM: 2,
+  // Bot: jumlah tetap per kubu (pemain asli MENAMBAH, bukan menggantikan bot → 4 vs 3).
+  // TRD: bot hanya pengisi sampai 2 pemain per kubu dan mundur saat pemain asli masuk.
+  BOTS_PER_TEAM: 3,
+  BOT_RESPAWN_DELAY_MS: 10000, // jeda bot yang mati sebelum muncul lagi
+  BOT_RETIRE_AT_PLAYERS: 12, // live sudah ramai (total pemain asli ≥ ini) → bot yang mati tidak diganti
   BOT_FIRE_INTERVAL_MS: 1500,
   BOT_KILLS_COUNT: true,
   TEAM_A_NAME: 'KUBU A',

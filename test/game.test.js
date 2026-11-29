@@ -132,18 +132,52 @@ test('peluru melewati pesawat yang masih spawn shield', () => {
   assert.equal(g.nearestTarget(g.planes.get('s')), null);
 });
 
-test('bot muncul saat sepi dan pergi saat pemain asli masuk', () => {
+test('bot: 3 per kubu, pemain asli menambah (4 vs 3), bot tidak mundur', () => {
   const g = newGame({ bots: true });
-  run(g, 5);
-  assert.equal(g.countBots('A'), CONFIG.BOT_MIN_PER_TEAM);
-  assert.equal(g.countBots('B'), CONFIG.BOT_MIN_PER_TEAM);
+  run(g, 6);
+  assert.equal(g.countBots('A'), CONFIG.BOTS_PER_TEAM);
+  assert.equal(g.countBots('B'), CONFIG.BOTS_PER_TEAM);
   join(g, 'real1', 'A');
+  run(g, 1);
+  assert.equal(g.countBots('A'), CONFIG.BOTS_PER_TEAM);
+  assert.equal(g.planes.size, CONFIG.BOTS_PER_TEAM * 2 + 1, '4 vs 3');
+  assert.equal(g.retreats.length, 0);
+});
+
+test('bot yang mati baru muncul lagi setelah BOT_RESPAWN_DELAY_MS', () => {
+  const g = newGame({ bots: true });
+  run(g, 6);
+  join(g, 'k', 'A');
   g.tick(STEP);
-  assert.equal(g.countBots('A'), CONFIG.BOT_MIN_PER_TEAM - 1);
-  assert.ok(g.retreats.length >= 1, 'bot mundur, bukan meledak');
-  join(g, 'real2', 'A');
+  run(g, 2.1);
+  const bot = [...g.planes.values()].find((p) => p.isBot && p.team === 'B');
+  freeze(g, bot);
+  bot.shieldUntil = 0;
+  bot.hp = 1;
+  CONFIG.AIM_SPREAD_DEG = 0;
+  g.fire(g.planes.get('k'), bot);
+  run(g, 2);
+  CONFIG.AIM_SPREAD_DEG = 4;
+  assert.equal(g.planes.has(bot.id), false, 'bot mati');
+  for (const p of g.planes.values()) p.shieldUntil = Infinity; // cegah kematian lain selama menunggu
+  assert.equal(g.countBots('B'), CONFIG.BOTS_PER_TEAM - 1);
+  run(g, CONFIG.BOT_RESPAWN_DELAY_MS / 1000 - 3);
+  assert.equal(g.countBots('B'), CONFIG.BOTS_PER_TEAM - 1, 'belum respawn');
+  run(g, 2);
+  assert.equal(g.countBots('B'), CONFIG.BOTS_PER_TEAM, 'respawn setelah jeda');
+});
+
+test('live ramai: bot yang mati tidak diganti', () => {
+  const g = newGame({ bots: true });
+  run(g, 6);
+  for (let i = 0; i < CONFIG.BOT_RETIRE_AT_PLAYERS; i++) join(g, `r${i}`, i % 2 ? 'A' : 'B');
   g.tick(STEP);
-  assert.equal(g.countBots('A'), 0);
+  assert.equal(g.botsWanted(), 0);
+  const bot = [...g.planes.values()].find((p) => p.isBot);
+  g.removePlane(bot);
+  g.botRespawnQueue[bot.team].push(g.time);
+  run(g, CONFIG.BOT_RESPAWN_DELAY_MS / 1000 + 2);
+  assert.equal(g.countBots(bot.team), CONFIG.BOTS_PER_TEAM - 1);
 });
 
 test('kubu penuh → antrian, masuk saat slot kosong', () => {
@@ -226,7 +260,7 @@ test('stress: 50 pesawat + spam like 10 menit simulasi tanpa error', () => {
       if (Math.random() < 0.05) join(g, `s${i}`, 'AUTO');
     }
     run(g, 1);
-    assert.ok(g.planes.size <= CONFIG.MAX_PLANES_PER_TEAM * 2 + CONFIG.BOT_MIN_PER_TEAM * 2);
+    assert.ok(g.planes.size <= CONFIG.MAX_PLANES_PER_TEAM * 2 + CONFIG.BOTS_PER_TEAM * 2);
   }
   assert.ok(g.round.number > 1, 'ronde sempat berganti');
 });

@@ -25,7 +25,8 @@ export class Game {
     this.scores = { A: 0, B: 0 };
     this.round = { number: 0, phase: 'play', timeLeft: 0, endUntil: 0, winner: null, mvp: null, peakPlayers: 0 };
     this.botsEnabled = CONFIG.BOTS_ENABLED;
-    this.botSpawnAt = { A: 0, B: 0 };
+    this.botSpawnAt = { A: 0, B: 0 }; // stagger saat mengisi awal
+    this.botRespawnQueue = { A: [], B: [] }; // waktu respawn bot yang mati
     this.lastLikeHintAt = -Infinity;
     this.shake = 0;
 
@@ -111,7 +112,6 @@ export class Game {
   spawn(ev, opts = {}) {
     const team = ev.team;
     // Pemain asli menggantikan bot di kubu yang sama.
-    if (!opts.isBot) this.retreatBots(team, CONFIG.BOT_MIN_PER_TEAM - (this.realCount(team) + 1));
     let slot = opts.slotIndex !== undefined
       ? this.slots[team].acquireIndex(opts.slotIndex, ev.userId)
       : this.slots[team].acquire(ev.userId);
@@ -189,7 +189,12 @@ export class Game {
       }
       case 'toggleBots':
         this.botsEnabled = !this.botsEnabled;
-        if (!this.botsEnabled) for (const t of ['A', 'B']) this.retreatBots(t, 0);
+        if (!this.botsEnabled) {
+          for (const t of ['A', 'B']) {
+            this.retreatBots(t, 0);
+            this.botRespawnQueue[t] = [];
+          }
+        }
         this.toast(`Bot ${this.botsEnabled ? 'ON' : 'OFF'}`, null);
         break;
       case 'clearAll':
@@ -385,6 +390,10 @@ export class Game {
     });
     while (this.killfeed.length > CONFIG.KILLFEED_MAX) this.killfeed.shift();
 
+    if (victim.isBot) {
+      this.botRespawnQueue[victim.team].push(this.time + CONFIG.BOT_RESPAWN_DELAY_MS);
+      this.botRespawnQueue[victim.team].sort((a, b) => a - b);
+    }
     if (!victim.isBot) {
       this.banners.push({ text: `@${short(victim.uniqueId)} tertembak! Komen JOIN buat balik`, until: this.time + 3000 });
       while (this.banners.length > 2) this.banners.shift();
@@ -397,14 +406,35 @@ export class Game {
   }
 
   // ------------------------------------------------------------------ bots
+  /** Bot per kubu: tetap BOTS_PER_TEAM, kecuali live sudah ramai (bot pensiun pelan-pelan). */
+  botsWanted() {
+    const real = this.realCount('A') + this.realCount('B');
+    return real >= CONFIG.BOT_RETIRE_AT_PLAYERS ? 0 : CONFIG.BOTS_PER_TEAM;
+  }
+
   updateBots() {
     if (!this.botsEnabled || this.round.phase === 'end') return;
+    const want = this.botsWanted();
     for (const team of ['A', 'B']) {
-      const want = Math.max(0, CONFIG.BOT_MIN_PER_TEAM - this.realCount(team));
-      const have = this.countBots(team);
-      if (have > want) this.retreatBots(team, want);
-      else if (have < want && this.time >= this.botSpawnAt[team]) {
-        this.botSpawnAt[team] = this.time + 1500;
+      const q = this.botRespawnQueue[team];
+      const missing = want - this.countBots(team);
+      if (missing <= 0) {
+        q.length = 0; // live ramai: bot yang ada tetap bertarung, yang mati tidak diganti
+        continue;
+      }
+      if (q.length > missing) q.splice(0, q.length - missing);
+      let spawnNow = false;
+      if (missing > q.length) {
+        // kursi bot kosong tanpa antrian (awal game / bot baru diaktifkan) → isi bertahap
+        if (this.time >= this.botSpawnAt[team]) {
+          this.botSpawnAt[team] = this.time + 1500;
+          spawnNow = true;
+        }
+      } else if (q[0] <= this.time) {
+        q.shift();
+        spawnNow = true;
+      }
+      if (spawnNow) {
         const used = new Set([...this.planes.values()].filter((p) => p.isBot).map((p) => p.uniqueId));
         let n = 1;
         while (used.has(botName(n))) n++;

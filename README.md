@@ -64,6 +64,7 @@ data/     blocklist.json (+ leaderboard, snapshot, audio.json, music/ saat runti
 - **Arena diperbesar**: full width (margin 24px, TRD: kanan 160) dan sampai y=1640 (TRD: 1340). Zona B 430–1015, zona A 1055–1640. Konsekuensinya, sebagian pesawat di bawah/kanan-bawah bisa tertimpa kolom komen & tombol TikTok. Info penting (skor, timer, leaderboard) tetap di atas arena. Kalibrasi via `SAFE_*`/`ZONE_*` di `config.js` setelah tes live.
 - **Leaderboard top 3** jadi strip horizontal di luar arena, di bawah banner instruksi.
 - Font: Press Start 2P (HUD) + VT323 (nama, ±26px) dari Google Fonts, karena font pixel 20px yang lebar membuat nama saling tumpuk.
+- **Bot tetap 3 per kubu** (TRD: pengisi sampai 2 per kubu, mundur saat pemain asli masuk). Pemain asli menambah, bukan menggantikan bot (1 penonton → 4 vs 3). Bot yang mati baru muncul lagi setelah 10 detik (`BOT_RESPAWN_DELAY_MS`). Saat live ramai (≥12 pemain asli, `BOT_RETIRE_AT_PLAYERS`), bot yang mati tidak diganti, jadi bot hilang pelan-pelan tanpa mundur mendadak.
 - `BOT_KILLS_COUNT` mengatur apakah kill **oleh** bot masuk skor. Kill **terhadap** bot selalu dihitung.
 - Halaman game publik hanya menerima event. Menulis snapshot/leaderboard hanya bisa dari halaman game yang dibuka dengan `?token=`.
 - Field avatar TikTok (`user.profilePicture.url[0]`) diverifikasi dari tipe `tiktok-live-proto` v2. Tetap validasi dengan `DEBUG_RAW=1` di live pertama (log ke `data/raw-events.log`).
