@@ -1,0 +1,258 @@
+// Bootstrap: Express (static + admin/sim) + Socket.IO hub + TikTok bridge.
+import http from 'node:http';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import express from 'express';
+import { Server } from 'socket.io';
+import { config } from './config.js';
+import { parseComment } from './commands.js';
+import { TikTokBridge } from './tiktok.js';
+import * as store from './store.js';
+
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server, { maxHttpBufferSize: 1e6 });
+const tiktok = new TikTokBridge();
+
+// ---------------------------------------------------------------------------
+// User cache (LRU 500) — event like & chat bisa membawa data user berbeda.
+// ---------------------------------------------------------------------------
+const USER_CACHE_MAX = 500;
+const userCache = new Map(); // userId → { uniqueId, nickname, avatarUrl }
+
+function rememberUser(u) {
+  if (!u.userId) return u;
+  const prev = userCache.get(u.userId) || {};
+  const merged = {
+    userId: u.userId,
+    uniqueId: u.uniqueId || prev.uniqueId || '',
+    nickname: u.nickname || prev.nickname || '',
+    avatarUrl: u.avatarUrl || prev.avatarUrl || null,
+  };
+  userCache.delete(u.userId);
+  userCache.set(u.userId, merged);
+  if (userCache.size > USER_CACHE_MAX) userCache.delete(userCache.keys().next().value);
+  return merged;
+}
+
+// ---------------------------------------------------------------------------
+// Jalur event tunggal (TikTok & simulator lewat sini) → "game:event"
+// ---------------------------------------------------------------------------
+function emitGame(ev) {
+  io.to('game').emit('game:event', ev);
+}
+
+function handleChat(rawUser, comment, source) {
+  const user = rememberUser(rawUser);
+  if (!user.userId || !user.uniqueId) return;
+  const cmd = parseComment(comment);
+  if (!cmd) return;
+  if (store.isBlocked(user.uniqueId)) {
+    if (source === 'sim') console.log(`[block] @${user.uniqueId} diblok`);
+    return;
+  }
+  emitGame({
+    type: 'join',
+    userId: user.userId,
+    uniqueId: user.uniqueId,
+    nickname: user.nickname,
+    avatarUrl: user.avatarUrl,
+    team: cmd.team,
+    ts: Date.now(),
+  });
+}
+
+function handleLike(rawUser, count) {
+  const user = rememberUser(rawUser);
+  if (!user.userId) return;
+  emitGame({
+    type: 'like',
+    userId: user.userId,
+    uniqueId: user.uniqueId,
+    avatarUrl: user.avatarUrl,
+    count: Math.max(1, Math.min(1000, Number(count) || 1)),
+    ts: Date.now(),
+  });
+}
+
+tiktok.on('chat', ({ user, comment }) => handleChat(user, comment, 'tiktok'));
+tiktok.on('like', ({ user, count }) => handleLike(user, count));
+tiktok.on('status', (s) => io.to('admin').emit('server:status', s));
+
+// ---------------------------------------------------------------------------
+// HTTP
+// ---------------------------------------------------------------------------
+function tokenOk(t) {
+  const a = Buffer.from(String(t || ''));
+  const b = Buffer.from(config.adminToken);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function requireToken(req, res, next) {
+  if (tokenOk(req.query.token)) return next();
+  res.status(403).type('text').send('403 — token salah / tidak ada. Pakai ?token=ADMIN_TOKEN');
+}
+
+app.disable('x-powered-by');
+app.get('/admin', requireToken, (_req, res) => res.sendFile(path.join(config.publicDir, 'admin.html')));
+app.get('/sim', requireToken, (_req, res) => res.sendFile(path.join(config.publicDir, 'sim.html')));
+app.get(['/admin.html', '/sim.html'], (_req, res) => res.status(404).end());
+app.get('/healthz', (_req, res) => res.json({ ok: true, tiktok: tiktok.status.tiktok }));
+app.get('/api/leaderboard', (_req, res) => res.json(store.topLeaderboard(20)));
+
+// Avatar proxy (fallback kalau CDN TikTok menolak hotlink) + identicon untuk user simulator.
+const AVATAR_BUF_MAX = 200;
+const avatarBuf = new Map(); // userId → { type, body }
+
+function simIdenticon(seed) {
+  const h = crypto.createHash('md5').update(seed).digest();
+  const hue = h[0] * 1.4;
+  const fg = `hsl(${hue},70%,60%)`;
+  const bg = `hsl(${(hue + 180) % 360},35%,22%)`;
+  let rects = '';
+  for (let y = 0; y < 5; y++) {
+    for (let x = 0; x < 3; x++) {
+      if (h[1 + y * 3 + x] & 1) {
+        rects += `<rect x="${x}" y="${y}" width="1" height="1"/>`;
+        if (x < 2) rects += `<rect x="${4 - x}" y="${y}" width="1" height="1"/>`;
+      }
+    }
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 7 7" shape-rendering="crispEdges"><rect x="-1" y="-1" width="7" height="7" fill="${bg}"/><g fill="${fg}">${rects}</g></svg>`;
+}
+
+app.get('/avatar/:userId', async (req, res) => {
+  const { userId } = req.params;
+  res.set('Cache-Control', 'public, max-age=3600');
+  if (userId.startsWith('sim-')) {
+    return res.type('image/svg+xml').send(simIdenticon(userId));
+  }
+  const hit = avatarBuf.get(userId);
+  if (hit) return res.type(hit.type).send(hit.body);
+  const url = userCache.get(userId)?.avatarUrl;
+  if (!url || !/^https:\/\/[^/]*(tiktokcdn|tiktokcdn-us|ibyteimg|muscdn|byteoversea)[^/]*\//.test(url)) {
+    return res.status(404).end();
+  }
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(3000) });
+    if (!r.ok) return res.status(502).end();
+    const type = r.headers.get('content-type') || 'image/jpeg';
+    if (!type.startsWith('image/')) return res.status(502).end();
+    const body = Buffer.from(await r.arrayBuffer());
+    if (body.length > 512 * 1024) return res.status(502).end();
+    avatarBuf.set(userId, { type, body });
+    if (avatarBuf.size > AVATAR_BUF_MAX) avatarBuf.delete(avatarBuf.keys().next().value);
+    res.type(type).send(body);
+  } catch {
+    res.status(504).end();
+  }
+});
+
+app.use(express.static(config.publicDir, { index: 'index.html', extensions: ['html'] }));
+
+// ---------------------------------------------------------------------------
+// Socket.IO
+// ---------------------------------------------------------------------------
+io.use((socket, next) => {
+  const { role, token } = socket.handshake.auth || {};
+  socket.data.role = ['game', 'admin', 'sim'].includes(role) ? role : 'game';
+  socket.data.trusted = tokenOk(token);
+  if ((socket.data.role === 'admin' || socket.data.role === 'sim') && !socket.data.trusted) {
+    return next(new Error('unauthorized'));
+  }
+  next();
+});
+
+io.on('connection', (socket) => {
+  const { role, trusted } = socket.data;
+
+  if (role === 'game') {
+    socket.join('game');
+    // Game page boleh minta snapshot terakhir. Menulis snapshot/leaderboard hanya
+    // untuk game page yang dibuka dengan ?token= (halaman publik hanya menerima).
+    socket.on('game:hello', (ack) => {
+      if (typeof ack === 'function') ack({ snapshot: trusted ? store.getSnapshot() : null, canPersist: trusted });
+    });
+    if (trusted) {
+      socket.on('game:snapshot', (snap) => {
+        if (snap && typeof snap === 'object') store.saveSnapshot(snap);
+      });
+      socket.on('game:roundEnd', (round) => store.recordRound(round));
+    }
+    return;
+  }
+
+  // ---- admin & sim (sudah terautentikasi) ----
+  socket.join('admin');
+  socket.emit('server:status', tiktok.status);
+  socket.emit('server:blocklist', store.getBlocklist());
+
+  socket.on('sim:chat', ({ uniqueId, comment } = {}) => {
+    const id = String(uniqueId || '').replace(/^@/, '').slice(0, 24);
+    if (!id) return;
+    handleChat(
+      { userId: `sim-${id}`, uniqueId: id, nickname: id, avatarUrl: `/avatar/sim-${id}` },
+      String(comment || ''),
+      'sim',
+    );
+  });
+
+  socket.on('sim:like', ({ uniqueId, count } = {}) => {
+    const id = String(uniqueId || '').replace(/^@/, '').slice(0, 24);
+    if (!id) return;
+    handleLike({ userId: `sim-${id}`, uniqueId: id, nickname: id, avatarUrl: `/avatar/sim-${id}` }, count);
+  });
+
+  socket.on('admin:tiktok', async ({ action, username } = {}) => {
+    if (action === 'connect') {
+      if (username) tiktok.setUsername(username);
+      tiktok.connect();
+    } else if (action === 'disconnect') {
+      await tiktok.disconnect();
+    }
+  });
+
+  socket.on('admin:game', ({ action, uniqueId } = {}) => {
+    const allowed = ['resetRound', 'kick', 'toggleBots', 'clearAll'];
+    if (!allowed.includes(action)) return;
+    const ev = { type: 'admin', action, ts: Date.now() };
+    if (action === 'kick') {
+      const id = String(uniqueId || '').replace(/^@/, '').trim();
+      if (!id) return;
+      ev.uniqueId = id;
+    }
+    if (action === 'clearAll' || action === 'resetRound') store.clearSnapshot();
+    emitGame(ev);
+  });
+
+  socket.on('admin:block', ({ uniqueId, block } = {}) => {
+    const id = String(uniqueId || '').replace(/^@/, '').trim();
+    if (!id) return;
+    if (block === false) store.removeFromBlocklist(id);
+    else {
+      store.addToBlocklist(id);
+      emitGame({ type: 'admin', action: 'kick', uniqueId: id, ts: Date.now() });
+    }
+    io.to('admin').emit('server:blocklist', store.getBlocklist());
+  });
+
+  socket.on('admin:leaderboard', (ack) => {
+    if (typeof ack === 'function') ack(store.topLeaderboard(20));
+  });
+});
+
+server.listen(config.port, () => {
+  const base = `http://localhost:${config.port}`;
+  console.log(`\n✈  Pixel Jet War jalan di ${base}`);
+  console.log(`   Game (OBS) : ${base}/?token=${config.adminToken}   (pakai token supaya snapshot/leaderboard tersimpan)`);
+  console.log(`   Admin      : ${base}/admin?token=${config.adminToken}`);
+  console.log(`   Simulator  : ${base}/sim?token=${config.adminToken}\n`);
+  if (config.autoConnect && config.tiktokUsername) tiktok.connect();
+});
+
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, async () => {
+    await tiktok.disconnect().catch(() => {});
+    process.exit(0);
+  });
+}

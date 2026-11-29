@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Jet War Admin</title>
+    <link rel="stylesheet" href="/panel.css" />
+  </head>
+  <body>
+    <main>
+      <h1>✈ Jet War · Admin</h1>
+
+      <section class="card">
+        <h2>Koneksi TikTok</h2>
+        <div class="status">
+          <span id="dot" class="dot"></span>
+          <b id="st">—</b>
+        </div>
+        <dl>
+          <dt>Username</dt><dd id="user">—</dd>
+          <dt>Room ID</dt><dd id="room">—</dd>
+          <dt>Event terakhir</dt><dd id="last">—</dd>
+          <dt>Error</dt><dd id="err" class="err">—</dd>
+        </dl>
+        <div class="row">
+          <input id="uname" placeholder="username TikTok (tanpa @)" />
+          <button id="connect" class="primary">Connect</button>
+          <button id="disconnect">Disconnect</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Game</h2>
+        <div class="row">
+          <button data-game="resetRound">Reset ronde</button>
+          <button data-game="toggleBots">Toggle bot</button>
+          <button data-game="clearAll" class="danger">Clear semua pesawat</button>
+        </div>
+        <div class="row">
+          <input id="kickId" placeholder="uniqueId (tanpa @)" />
+          <button id="kick">Kick</button>
+          <button id="block" class="danger">Kick + Blokir</button>
+        </div>
+        <p class="muted">Blokir disimpan ke <code>data/blocklist.json</code>.</p>
+        <div id="blocklist" class="chips"></div>
+      </section>
+
+      <section class="card">
+        <h2>Leaderboard all-time</h2>
+        <button id="lbRefresh">Refresh</button>
+        <ol id="lb"></ol>
+      </section>
+
+      <section class="card">
+        <h2>Link</h2>
+        <ul class="links">
+          <li><a id="lnkGame" target="_blank">Halaman game (OBS)</a></li>
+          <li><a id="lnkSim" target="_blank">Simulator</a></li>
+        </ul>
+      </section>
+    </main>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+      const token = new URLSearchParams(location.search).get('token') || '';
+      const $ = (id) => document.getElementById(id);
+      const q = `?token=${encodeURIComponent(token)}`;
+      $('lnkGame').href = '/' + q;
+      $('lnkSim').href = '/sim' + q;
+
+      const socket = io({ auth: { role: 'admin', token } });
+      socket.on('connect_error', (e) => {
+        $('st').textContent = 'socket error: ' + e.message;
+      });
+
+      const ago = (ts) => {
+        if (!ts) return '—';
+        const s = Math.round((Date.now() - ts) / 1000);
+        return s < 60 ? `${s} dtk lalu` : `${Math.round(s / 60)} mnt lalu`;
+      };
+      let status = {};
+      function paint() {
+        $('st').textContent = status.tiktok || '—';
+        $('dot').className = 'dot ' + (status.tiktok || '');
+        $('user').textContent = status.username ? '@' + status.username : '—';
+        $('room').textContent = status.roomId || '—';
+        $('last').textContent = ago(status.lastEventAt);
+        $('err').textContent = status.error || '—';
+      }
+      socket.on('server:status', (s) => {
+        status = s;
+        if (!$('uname').value && s.username) $('uname').value = s.username;
+        paint();
+      });
+      setInterval(paint, 1000);
+
+      socket.on('server:blocklist', (list) => {
+        const box = $('blocklist');
+        box.innerHTML = '';
+        for (const id of list) {
+          const b = document.createElement('button');
+          b.className = 'chip';
+          b.title = 'Klik untuk buka blokir';
+          b.textContent = '@' + id + ' ✕';
+          b.onclick = () => socket.emit('admin:block', { uniqueId: id, block: false });
+          box.appendChild(b);
+        }
+        if (!list.length) box.innerHTML = '<span class="muted">Blocklist kosong</span>';
+      });
+
+      $('connect').onclick = () => socket.emit('admin:tiktok', { action: 'connect', username: $('uname').value });
+      $('disconnect').onclick = () => socket.emit('admin:tiktok', { action: 'disconnect' });
+      document.querySelectorAll('[data-game]').forEach((b) => {
+        b.onclick = () => {
+          const action = b.dataset.game;
+          if (action === 'clearAll' && !confirm('Hapus semua pesawat?')) return;
+          socket.emit('admin:game', { action });
+        };
+      });
+      $('kick').onclick = () => socket.emit('admin:game', { action: 'kick', uniqueId: $('kickId').value });
+      $('block').onclick = () => socket.emit('admin:block', { uniqueId: $('kickId').value });
+
+      function loadLb() {
+        socket.emit('admin:leaderboard', (rows) => {
+          $('lb').innerHTML = rows.length
+            ? rows.map((r) => `<li>@${escape(r.uniqueId)} — <b>${r.kills}</b> kill · ${r.mvps} MVP · ${r.rounds} ronde</li>`).join('')
+            : '<li class="muted">Belum ada data</li>';
+        });
+      }
+      const escape = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+      $('lbRefresh').onclick = loadLb;
+      socket.on('connect', loadLb);
+    </script>
+  </body>
+</html>
