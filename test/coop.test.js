@@ -214,7 +214,9 @@ test('gift streak TikTok: hanya dihitung saat repeatEnd', () => {
   const mid = { giftDetails: { giftName: 'Rose', diamondCount: 1, giftType: 1 }, repeatCount: 3, repeatEnd: 0 };
   const end = { ...mid, repeatCount: 7, repeatEnd: 1 };
   assert.equal(extractGift(mid).final, false);
-  assert.deepEqual({ ...extractGift(end), giftId: undefined }, { giftId: undefined, name: 'Rose', diamonds: 1, count: 7, final: true });
+  assert.deepEqual({ ...extractGift(end), giftId: undefined }, { giftId: undefined, imageUrl: null, name: 'Rose', diamonds: 1, count: 7, final: true });
+  const withImg = { giftDetails: { giftName: 'Rose', diamondCount: 1, giftImage: { urlList: ['https://p16-webcast.tiktokcdn.com/rose.png'] } } };
+  assert.equal(extractGift(withImg).imageUrl, 'https://p16-webcast.tiktokcdn.com/rose.png', 'ikon gift resmi diambil');
   const nonStreak = { giftDetails: { giftName: 'Galaxy', diamondCount: 1000, giftType: 2 }, repeatCount: 1, repeatEnd: 0 };
   assert.equal(extractGift(nonStreak).final, true);
 });

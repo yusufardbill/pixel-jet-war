@@ -131,6 +131,7 @@ export class CoopDirector {
     );
     if (!p) return;
     const z = CONFIG.ZONE_B;
+    p.orbitOverride = true; // boss: lintasan elips berpola, bukan terbang bebas
     p.orbit = { cx: CONFIG.WIDTH / 2, cy: z.top + (z.bottom - z.top) * 0.42, r: 260, ry: 70, w: 0.35, theta0: Math.PI / 2 };
     p.update(g.time);
     p.personality = 'boss';

@@ -27,6 +27,55 @@ export class Renderer {
       v: 8 + Math.random() * 18,
     }));
     this.fps = 0;
+    this.giftImgs = {}; // nama gift (kecil) → Image yang sudah termuat
+  }
+
+  /** Muat ikon gift resmi (URL dari server). Gagal muat → tetap pakai emoji. */
+  setGiftIcons(icons = {}) {
+    for (const [name, url] of Object.entries(icons)) {
+      if (this.giftImgs[name]?.src === url) continue;
+      const img = new Image();
+      img.referrerPolicy = 'no-referrer';
+      img.onload = () => (this.giftImgs[name] = img);
+      img.src = url;
+    }
+  }
+
+  /** Banner legenda gift: [ikon] EFEK · [ikon] EFEK … dipaskan ke lebar banner. */
+  drawGiftLegend(cx, cy, maxW) {
+    const ctx = this.ctx;
+    let font = 16;
+    const iconBase = 34;
+    const gap = 22;
+    const measure = (f) => {
+      ctx.font = `${f}px ${HUD_FONT}`;
+      let w = 0;
+      for (const it of GIFT_LEGEND) w += (iconBase * f) / 16 + 6 + ctx.measureText(it.effect).width + gap;
+      return w - gap;
+    };
+    let total = measure(font);
+    if (total > maxW) {
+      font = Math.floor((font * maxW) / total);
+      total = measure(font);
+    }
+    const icon = Math.round((iconBase * font) / 16);
+    let x = cx - total / 2;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    for (const it of GIFT_LEGEND) {
+      const img = this.giftImgs[it.gift.toLowerCase()];
+      if (img) ctx.drawImage(img, Math.round(x), Math.round(cy - icon / 2), icon, icon);
+      else {
+        ctx.font = `${Math.round(icon * 0.8)}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+        ctx.fillText(it.emoji, x, cy + 1);
+      }
+      x += icon + 6;
+      ctx.font = `${font}px ${HUD_FONT}`;
+      ctx.fillStyle = '#1a1206';
+      ctx.fillText(it.effect, x, cy + 1);
+      x += ctx.measureText(it.effect).width + gap;
+    }
+    ctx.textAlign = 'center';
   }
 
   // ---------------------------------------------------------------- static bg
@@ -182,13 +231,14 @@ export class Renderer {
   }
 
   // ---------------------------------------------------------------- entities
-  drawJet(team, x, y, angle, scale, flash, now, alt) {
+  drawJet(team, x, y, angle, scale, flash, now, alt, bank = 0) {
     const ctx = this.ctx;
     const img = flash ? SPRITES[`jet${team}Flash`] : alt ? SPRITES[`jet${team}Alt`] : SPRITES[`jet${team}`];
     const size = 16 * PX * scale;
     ctx.save();
     ctx.translate(Math.round(x), Math.round(y));
     ctx.rotate(angle + Math.PI / 2); // sprite menghadap atas
+    ctx.scale(1 - 0.28 * Math.abs(bank), 1); // banking: sayap "menyempit" saat belok
     ctx.drawImage(img, -size / 2, -size / 2, size, size);
     ctx.restore();
   }
@@ -260,7 +310,7 @@ export class Renderer {
       ctx.arc(p.x, p.y, 40, 0, Math.PI * 2);
       ctx.stroke();
     }
-    this.drawJet(p.team, p.x, p.y, p.angle, scale, flash, now, Math.floor(now / 80) % 2 === 0);
+    this.drawJet(p.team, p.x, p.y, p.angle, scale, flash, now, Math.floor(now / 80) % 2 === 0, p.bank);
 
     // muzzle flash 2 frame
     if (now < p.muzzleUntil) {
@@ -432,11 +482,7 @@ export class Renderer {
     // teks + hati pixel (emoji ❤ di font pixel terlalu kecil)
     // tiap 12 dtk, 4 dtk menampilkan legenda gift (kecil & statis — sesuai panduan TikTok)
     if (Math.floor(now / 4000) % 3 === 2) {
-      ctx.font = `15px ${HUD_FONT}`;
-      const maxW = right - left - 30;
-      const tw = ctx.measureText(GIFT_LEGEND).width;
-      if (tw > maxW) ctx.font = `${Math.floor((15 * maxW) / tw)}px ${HUD_FONT}`;
-      ctx.fillText(GIFT_LEGEND, cx, by + 28);
+      this.drawGiftLegend(cx, by + 26, right - left - 30);
       this.drawThreat(game, cx, top);
       return this.drawHint(game, cx);
     }

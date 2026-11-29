@@ -81,6 +81,7 @@ function handleGift(rawUser, gift, source) {
   const user = rememberUser(rawUser);
   if (!user.userId || !user.uniqueId || store.isBlocked(user.uniqueId)) return;
   console.log(`[gift] @${user.uniqueId} ${gift.name} ×${gift.count} (${gift.diamonds} koin)${source === 'sim' ? ' (sim)' : ''}`);
+  if (gift.imageUrl && store.rememberGiftIcon(gift.name, gift.imageUrl)) io.to('game').emit('gift:icons', store.getGiftIcons());
   emitGame({
     type: 'gift',
     userId: user.userId,
@@ -222,6 +223,7 @@ io.on('connection', (socket) => {
     socket.join('game');
     socket.emit('audio:state', store.getAudioState());
     socket.emit('server:link', { live: tiktok.status.tiktok === 'connected' });
+    socket.emit('gift:icons', store.getGiftIcons());
     // Game page boleh minta snapshot terakhir. Menulis snapshot/leaderboard hanya
     // untuk game page yang dibuka dengan ?token= (halaman publik hanya menerima).
     socket.on('game:hello', (ack) => {

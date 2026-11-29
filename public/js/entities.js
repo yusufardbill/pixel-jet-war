@@ -1,10 +1,10 @@
 // Plane, Bullet, Explosion, Particle.
 import { CONFIG } from './config.js';
-import { orbitPose } from './orbit.js';
+import { orbitPose, stepFlight } from './orbit.js';
 import { LikePower } from './power.js';
 
 export class Plane {
-  constructor({ userId, uniqueId, nickname, avatarUrl, team, isBot = false, slot, orbit, now, kind, maxHp, scale = 1 }) {
+  constructor({ userId, uniqueId, nickname, avatarUrl, team, isBot = false, slot, orbit, flight = null, now, kind, maxHp, scale = 1 }) {
     this.id = userId;
     this.uniqueId = uniqueId;
     this.nickname = nickname || uniqueId;
@@ -13,6 +13,9 @@ export class Plane {
     this.isBot = isBot;
     this.slot = slot;
     this.orbit = orbit;
+    this.flight = flight; // model terbang bebas; null → orbit (boss)
+    this.bank = 0;
+    this.frozen = false; // tes: kunci posisi
     // kind: 'player' | 'bot' (PvP) | 'wingman' (sekutu) | 'enemy' (co-op) | 'boss'
     this.kind = kind || (isBot ? 'bot' : 'player');
     this.maxHp = maxHp || CONFIG.MAX_HP;
@@ -64,9 +67,11 @@ export class Plane {
   }
 
   update(now) {
+    const dt = this._now === undefined ? 0 : Math.max(0, Math.min(0.1, (now - this._now) / 1000));
     this._now = now;
-    if (this.diving) return; // kamikaze: posisi digerakkan coop.js, bukan orbit
-    const p = orbitPose(this.orbit, now / 1000);
+    if (this.diving || this.frozen) return; // kamikaze digerakkan coop.js
+    const p = this.flight && !this.orbitOverride ? stepFlight(this.flight, dt, now) : orbitPose(this.orbit, now / 1000);
+    this.bank = p.bank || 0;
     this.x = p.x;
     this.y = p.y;
     this.angle = p.angle;

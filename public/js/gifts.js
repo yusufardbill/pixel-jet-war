@@ -21,5 +21,16 @@ export function giftTier(diamonds) {
   return GIFT_TIERS.find((t) => d >= t.min) || GIFT_TIERS[GIFT_TIERS.length - 1];
 }
 
-/** Legenda ringkas untuk banner (statis, kecil — sesuai panduan TikTok soal ajakan gift). */
-export const GIFT_LEGEND = 'GIFT: 1🪙 LASER · 5🪙 TWIN · 10🪙 RUDAL · 100🪙 OVERDRIVE · 299🪙 WINGMAN';
+/**
+ * Legenda di banner: ikon + nama gift contoh per tier → efek. Ikon resmi TikTok dipakai
+ * kalau sudah pernah diterima dari live (server menyimpan gambarnya); sebelum itu emoji.
+ * Kecil & statis — sesuai panduan TikTok soal ajakan gift.
+ */
+export const GIFT_LEGEND = [
+  { gift: 'Rose', emoji: '🌹', effect: 'LASER' },
+  { gift: 'Finger Heart', emoji: '🫰', effect: 'TWIN' },
+  { gift: 'Doughnut', emoji: '🍩', effect: 'RUDAL' },
+  { gift: 'Hand Heart', emoji: '💗', effect: 'OVERDRIVE' },
+  { gift: 'Corgi', emoji: '🐶', effect: 'WINGMAN' },
+  { gift: 'Galaxy', emoji: '🌌', effect: 'SERANGAN UDARA' },
+];

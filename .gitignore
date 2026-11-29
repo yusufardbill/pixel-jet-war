@@ -4,3 +4,4 @@ data/*
 !data/blocklist.json
 .env
 *.log
+promo/

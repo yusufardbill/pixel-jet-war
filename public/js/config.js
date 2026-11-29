@@ -82,6 +82,10 @@ export const CONFIG = {
   HEIGHT: 1920,
   ZONE_B: { top: 430, bottom: 1015 }, // kubu B (atas, merah, menghadap bawah)
   ZONE_A: { top: 1055, bottom: 1640 }, // kubu A (bawah, biru, menghadap atas)
+  FLIGHT_MODE: 'free', // 'free' = terbang bebas ke titik acak (MVP 2) | 'orbit' = lingkaran (TRD)
+  FLIGHT_SPEED_MIN: 110, // px/dtk
+  FLIGHT_SPEED_MAX: 170,
+  FLIGHT_ROAM: 200, // radius jelajah dari slot
   ORBIT_R_MIN: 50,
   ORBIT_R_MAX: 120,
   ORBIT_W_MIN: 0.6,
@@ -95,6 +99,7 @@ export const CONFIG = {
   TOAST_TTL_MS: 2500,
   SNAPSHOT_INTERVAL_MS: 5000,
   SHOW_FPS: false,
+  SHOW_DEMO_TAG: true, // label 'DEMO · TIKTOK OFFLINE' (matikan untuk rekaman promo: ?SHOW_DEMO_TAG=0)
 };
 
 // Override dari query string (untuk tes cepat: ?ROUND_DURATION_S=30&SHOW_FPS=1)

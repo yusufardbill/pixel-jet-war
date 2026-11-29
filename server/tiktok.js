@@ -61,7 +61,9 @@ export function extractGift(raw) {
   const streakable = giftType === 1 || d.combo === true;
   const repeatEnd = raw?.repeatEnd === true || Number(raw?.repeatEnd) === 1;
   const count = Math.max(1, Number(raw?.repeatCount || raw?.comboCount || 1) || 1);
+  const img = d.giftImage ?? d.image ?? d.icon;
   return {
+    imageUrl: img?.urlList?.[0] || img?.url?.[0] || img?.urls?.[0] || null,
     giftId: String(raw?.giftId ?? d.id ?? ''),
     name: String(d.giftName ?? d.name ?? raw?.giftName ?? 'Gift'),
     diamonds,

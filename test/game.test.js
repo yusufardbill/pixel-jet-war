@@ -19,9 +19,9 @@ const join = (g, id, team = 'AUTO') =>
 const like = (g, id, count = 1) => g.push({ type: 'like', userId: id, uniqueId: id, count, ts: 0 });
 
 function freeze(g, p) {
-  p.orbit.theta0 += (p.orbit.w * g.time) / 1000;
-  p.orbit.w = 0;
-  p.update(g.time);
+  p.frozen = true; // kunci posisi (model terbang bebas)
+  p.vx = 0;
+  p.vy = 0;
 }
 
 function newGame({ bots = false, coop = false } = {}) {

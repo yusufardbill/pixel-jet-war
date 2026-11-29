@@ -52,6 +52,7 @@ socket.on('game:event', (ev) => game.push(ev));
 socket.on('audio:state', (s) => audio.setState(s));
 let liveLinked = true; // anggap tersambung sampai server bilang tidak (hindari kedip DEMO saat load)
 socket.on('server:link', (s) => (liveLinked = !!s?.live));
+socket.on('gift:icons', (icons) => renderer.setGiftIcons(icons));
 socket.on('audio:test', (name) => audio.play(name, { team: Math.random() < 0.5 ? 'A' : 'B', secs: 5, winner: 'A' }));
 
 game.onRoundEnd = (summary) => {
@@ -77,7 +78,7 @@ function frame(t) {
     game.tick(STEP);
     acc -= STEP;
   }
-  renderer.draw(game, { dt, offline: !online, audioLocked: audio.locked, demo: online && !liveLinked });
+  renderer.draw(game, { dt, offline: !online, audioLocked: audio.locked, demo: CONFIG.SHOW_DEMO_TAG && online && !liveLinked });
 
   fpsFrames++;
   if (t - fpsT >= 500) {
@@ -91,4 +92,5 @@ requestAnimationFrame(frame);
 
 // debug di console
 window.__game = game;
+window.__renderer = renderer;
 window.__audio = audio;

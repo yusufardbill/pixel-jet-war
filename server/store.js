@@ -189,3 +189,22 @@ export function safeTrackName(name) {
     .slice(0, 80);
   return stem ? stem + ext : null;
 }
+
+// ---------- ikon gift resmi (dikumpulkan dari event gift live) ----------
+const GIFT_ICONS_FILE = path.join(config.dataDir, 'gift-icons.json');
+const giftIcons = readJson(GIFT_ICONS_FILE, {});
+
+/** Simpan URL gambar gift per nama (huruf kecil). Kembalikan true kalau ada yang baru. */
+export function rememberGiftIcon(name, url) {
+  const key = String(name || '').trim().toLowerCase();
+  if (!key || !url || !/^https:\/\//.test(url) || giftIcons[key] === url) return false;
+  giftIcons[key] = url;
+  try {
+    writeJsonAtomic(GIFT_ICONS_FILE, giftIcons);
+  } catch {}
+  return true;
+}
+
+export function getGiftIcons() {
+  return { ...giftIcons };
+}

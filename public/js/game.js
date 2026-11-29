@@ -1,6 +1,6 @@
 // State, update loop, dan aturan game (TRD §3).
 import { CONFIG, TEAM_COLORS } from './config.js';
-import { SlotGrid, makeOrbit } from './orbit.js';
+import { SlotGrid, makeOrbit, makeFlight } from './orbit.js';
 import { Plane, Bullet, Missile, Explosion, Particle, Retreat } from './entities.js';
 import { requestAvatar } from './avatars.js';
 import { CoopDirector } from './coop.js';
@@ -193,6 +193,7 @@ export class Game {
       isBot: !!opts.isBot,
       slot,
       orbit: makeOrbit(slot),
+      flight: CONFIG.FLIGHT_MODE === 'free' ? makeFlight(slot, team) : null,
       now: this.time,
       kind: opts.kind,
       maxHp: opts.maxHp,
