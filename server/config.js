@@ -20,6 +20,8 @@ export const config = {
   adminToken: clean(process.env.ADMIN_TOKEN) || 'dev-token',
   autoConnect: bool(clean(process.env.AUTO_CONNECT), true),
   debugRaw: bool(clean(process.env.DEBUG_RAW), false),
+  // Opsional: API key Euler Stream (server signing). Tanpa key memakai tier gratis bersama per IP.
+  eulerApiKey: clean(process.env.EULER_API_KEY),
   rootDir: path.resolve(__dirname, '..'),
   dataDir: path.resolve(__dirname, '..', 'data'),
   publicDir: path.resolve(__dirname, '..', 'public'),

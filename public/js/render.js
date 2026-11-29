@@ -3,6 +3,7 @@ import { CONFIG, TEAM_COLORS } from './config.js';
 import { SPRITES } from './sprites.js';
 import { getAvatar } from './avatars.js';
 import { short } from './game.js';
+import { GIFT_LEGEND } from './gifts.js';
 
 const W = CONFIG.WIDTH;
 const H = CONFIG.HEIGHT;
@@ -67,7 +68,8 @@ export class Renderer {
       g.fillStyle = col.main;
       g.font = `18px ${HUD_FONT}`;
       g.textBaseline = 'top';
-      g.fillText(`ZONA ${teamName(team)}`, CONFIG.SAFE_LEFT + 16, z.top + 14);
+      const label = this.mode === 'coop' ? (team === 'A' ? 'ZONA PILOT' : 'ZONA MESIN') : `ZONA ${teamName(team)}`;
+      g.fillText(label, CONFIG.SAFE_LEFT + 16, z.top + 14);
       g.globalAlpha = 1;
     };
     zone(CONFIG.ZONE_B, 'B');
@@ -101,6 +103,10 @@ export class Renderer {
   draw(game, info = {}) {
     const ctx = this.ctx;
     const now = game.time;
+    if (this.mode !== game.mode) {
+      this.mode = game.mode;
+      this.bg = this.buildBackground();
+    }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(this.bg, 0, 0);
 
@@ -120,12 +126,26 @@ export class Renderer {
 
     for (const r of game.retreats) this.drawJet(r.plane.team, r.x, r.y, r.angle, 1, false, now);
     for (const b of game.bullets) this.drawBullet(b);
+    for (const p of game.planes.values()) if (now < p.laserUntil && p.laserTarget) this.drawLaser(p, p.laserTarget, now);
+    for (const p of game.planes.values()) if (p.chargeUntil && p.target) this.drawSniperAim(p, now);
+    for (const m of game.missiles) this.drawMissile(m);
     for (const p of game.planes.values()) this.drawPlane(p, now);
     for (const e of game.explosions) {
       const f = Math.min(5, e.frame(now));
       const size = 24 * PX * 1.2 * e.scale;
       ctx.drawImage(SPRITES.explosion[f], Math.round(e.x - size / 2), Math.round(e.y - size / 2), size, size);
     }
+    for (const a of game.airstrikes) {
+      if (now < a.at) continue;
+      const k = (now - a.at) / 600;
+      const r = 30 + 90 * k;
+      ctx.globalAlpha = 1 - k;
+      ctx.fillStyle = '#fff3b0';
+      ctx.fillRect(Math.round(a.x - r / 2), Math.round(a.y - r / 2), r, r);
+      ctx.fillStyle = '#ff8c1a';
+      ctx.fillRect(Math.round(a.x - r / 4), Math.round(a.y - r / 4), r / 2, r / 2);
+    }
+    ctx.globalAlpha = 1;
     for (const p of game.particles) {
       ctx.globalAlpha = p.alpha(now);
       ctx.fillStyle = p.color;
@@ -138,12 +158,15 @@ export class Renderer {
     this.drawHud(game, now);
     this.drawKillfeed(game, now);
     this.drawTop3(game);
+    if (game.mode === 'coop') this.drawBossBar(game, now);
     this.drawToasts(game, now);
+    this.drawAnnouncer(game, now);
     this.drawBanners(game, now);
     this.drawCountdown(game, now);
     if (game.round.phase === 'end') this.drawRoundEnd(game, now);
     if (info.offline) this.drawOffline();
     if (info.audioLocked) this.drawAudioLocked(now);
+    if (info.demo) this.drawDemo(now);
     if (CONFIG.SHOW_FPS) this.drawFps(game);
   }
 
@@ -175,7 +198,46 @@ export class Renderer {
     const col = TEAM_COLORS[p.team];
     const shield = now < p.shieldUntil;
     const flash = now < p.flashUntil;
-    const scale = 0.4 + 0.6 * easeOutBack(p.spawnAnim);
+    const scale = (0.4 + 0.6 * easeOutBack(p.spawnAnim)) * (p.scale || 1);
+
+    // aura efek gift: overdrive (emas) / twin (putih)
+    if (p.overdriveUntil > now || p.twinUntil > now) {
+      ctx.globalAlpha = 0.25 + 0.15 * Math.sin(now / 60);
+      ctx.fillStyle = p.overdriveUntil > now ? '#ffd23f' : '#ffffff';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 48, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    // boss: aura merah + tanda serangan besar (telegraph)
+    if (p.kind === 'boss') {
+      ctx.globalAlpha = 0.18 + 0.08 * Math.sin(now / 200);
+      ctx.fillStyle = '#ff2040';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 110, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      if (p.telegraphUntil > now) {
+        const k = 1 - (p.telegraphUntil - now) / 1500;
+        ctx.strokeStyle = Math.floor(now / 90) % 2 ? '#ffffff' : '#ff2040';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 60 + 120 * Math.max(0, k), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.font = `40px ${HUD_FONT}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText('⚠', p.x, p.y - 120);
+      }
+    }
+    // kamikaze yang menukik: jejak api
+    if (p.diving) {
+      ctx.fillStyle = Math.floor(now / 60) % 2 ? '#ff8c1a' : '#ffd23f';
+      for (let i = 1; i <= 3; i++) {
+        ctx.fillRect(Math.round(p.x - Math.cos(p.angle) * 18 * i) - 4, Math.round(p.y - Math.sin(p.angle) * 18 * i) - 4, 8, 8);
+      }
+    }
 
     // glow saat owner like
     if (now < p.glowUntil) {
@@ -209,6 +271,8 @@ export class Renderer {
     }
     ctx.globalAlpha = 1;
 
+    if (p.kind === 'boss') return; // boss: HP di bar besar atas arena
+
     // badge: avatar + nama (cache offscreen)
     this.drawBadge(p);
 
@@ -219,7 +283,7 @@ export class Renderer {
     const total = segs * segW + (segs - 1) * gap;
     const bx = Math.round(p.x - total / 2);
     const by = Math.round(p.y - 44);
-    const ratio = Math.max(0, p.hp / CONFIG.MAX_HP);
+    const ratio = Math.max(0, p.hp / p.maxHp);
     const hpCol = ratio > 0.6 ? '#4ade4a' : ratio > 0.3 ? '#ffd23f' : '#ff4040';
     const filled = ratio * segs; // mis. 3.67 segmen
     ctx.fillStyle = '#0b0d1a';
@@ -232,6 +296,20 @@ export class Renderer {
       if (part > 0) {
         ctx.fillStyle = hpCol;
         ctx.fillRect(x, by, Math.max(2, Math.round((segW * part) / 2) * 2), 8); // kelipatan 2px biar tetap pixel
+      }
+    }
+
+    // meter overdrive (tipis, di bawah HP): penuh = laser siap
+    if (p.power) {
+      const f = p.power.fraction;
+      const my = by + 11;
+      ctx.fillStyle = '#0b0d1a';
+      ctx.fillRect(bx - 3, my - 1, total + 6, 6);
+      if (f > 0) {
+        const ready = f >= 1;
+        const blink = ready && Math.floor(now / 120) % 2 === 0;
+        ctx.fillStyle = ready ? (blink ? '#ffffff' : '#ffe14d') : '#38e0ff';
+        ctx.fillRect(bx, my, Math.max(2, Math.round((total * f) / 2) * 2), 4);
       }
     }
 
@@ -272,6 +350,7 @@ export class Renderer {
     ctx.save();
     ctx.translate(Math.round(b.x), Math.round(b.y));
     ctx.rotate(b.angle + Math.PI / 2);
+    if (b.big) ctx.scale(2, 1.6);
     ctx.fillStyle = TEAM_COLORS[b.team].bullet;
     ctx.fillRect(-2, -5, 4, 10);
     ctx.fillStyle = TEAM_COLORS[b.team].main;
@@ -299,7 +378,7 @@ export class Renderer {
     ctx.textAlign = 'left';
     ctx.font = `18px ${HUD_FONT}`;
     ctx.fillStyle = TEAM_COLORS.A.light;
-    ctx.fillText(CONFIG.TEAM_A_NAME, left + 24, top + 14);
+    ctx.fillText(game.tname('A'), left + 24, top + 14);
     ctx.font = `44px ${HUD_FONT}`;
     ctx.fillStyle = '#fff';
     ctx.fillText(String(game.scores.A), left + 24, top + 46);
@@ -307,7 +386,7 @@ export class Renderer {
     ctx.textAlign = 'right';
     ctx.font = `18px ${HUD_FONT}`;
     ctx.fillStyle = TEAM_COLORS.B.light;
-    ctx.fillText(CONFIG.TEAM_B_NAME, right - 24, top + 14);
+    ctx.fillText(game.tname('B'), right - 24, top + 14);
     ctx.font = `44px ${HUD_FONT}`;
     ctx.fillStyle = '#fff';
     ctx.fillText(String(game.scores.B), right - 24, top + 46);
@@ -323,7 +402,12 @@ export class Renderer {
     ctx.textAlign = 'center';
     ctx.font = `16px ${HUD_FONT}`;
     ctx.fillStyle = '#9aa6c8';
-    const sub = r.phase === 'sudden' ? 'SUDDEN DEATH' : r.phase === 'end' ? 'RONDE SELESAI' : `RONDE ${r.number} · TARGET ${game.targetKills()}`;
+    let sub;
+    if (r.phase === 'end') sub = 'RONDE SELESAI';
+    else if (game.mode === 'coop') {
+      const c = game.coop;
+      sub = c.phase === 'boss' ? 'CO-OP · LAWAN BOSS' : c.phase === 'bossIncoming' ? 'CO-OP · BOSS DATANG' : `CO-OP · GELOMBANG ${Math.max(1, c.wave)}`;
+    } else sub = r.phase === 'sudden' ? 'SUDDEN DEATH' : `RONDE ${r.number} · TARGET ${game.targetKills()}`;
     ctx.fillText(sub, cx, top + 14);
     ctx.font = `40px ${HUD_FONT}`;
     ctx.fillStyle = pulse ? '#ff4040' : hot ? '#ffd23f' : '#ffffff';
@@ -346,7 +430,17 @@ export class Renderer {
     ctx.font = `19px ${HUD_FONT}`;
     ctx.textBaseline = 'middle';
     // teks + hati pixel (emoji ❤ di font pixel terlalu kecil)
-    const t1 = 'KOMEN A / B BUAT IKUT · TAP ';
+    // tiap 12 dtk, 4 dtk menampilkan legenda gift (kecil & statis — sesuai panduan TikTok)
+    if (Math.floor(now / 4000) % 3 === 2) {
+      ctx.font = `15px ${HUD_FONT}`;
+      const maxW = right - left - 30;
+      const tw = ctx.measureText(GIFT_LEGEND).width;
+      if (tw > maxW) ctx.font = `${Math.floor((15 * maxW) / tw)}px ${HUD_FONT}`;
+      ctx.fillText(GIFT_LEGEND, cx, by + 28);
+      this.drawThreat(game, cx, top);
+      return this.drawHint(game, cx);
+    }
+    const t1 = game.mode === 'coop' ? 'KOMEN JOIN BUAT IKUT · TAP ' : 'KOMEN A / B BUAT IKUT · TAP ';
     const t2 = ' BUAT NEMBAK';
     const w1 = ctx.measureText(t1).width;
     const w2 = ctx.measureText(t2).width;
@@ -358,17 +452,98 @@ export class Renderer {
     ctx.fillText(t2, sx0 + w1 + hs, by + 28);
     ctx.textAlign = 'center';
 
+    this.drawThreat(game, cx, top);
+    this.drawHint(game, cx);
+  }
+
+  drawHint(game, cx) {
     // hint like tanpa pesawat
-    if (game.hint) {
-      ctx.font = `30px ${LBL_FONT}`;
-      ctx.textBaseline = 'middle';
-      const y = (CONFIG.ZONE_B.bottom + CONFIG.ZONE_A.top) / 2;
-      const tw = ctx.measureText(game.hint.text).width + 40;
-      ctx.fillStyle = 'rgba(5,8,20,0.85)';
-      ctx.fillRect(cx - tw / 2, y - 22, tw, 44);
-      ctx.fillStyle = '#ffd23f';
-      ctx.fillText(game.hint.text, cx, y + 1);
+    if (!game.hint) return;
+    const ctx = this.ctx;
+    ctx.font = `30px ${LBL_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const y = (CONFIG.ZONE_B.bottom + CONFIG.ZONE_A.top) / 2;
+    const tw = ctx.measureText(game.hint.text).width + 40;
+    ctx.fillStyle = 'rgba(5,8,20,0.85)';
+    ctx.fillRect(cx - tw / 2, y - 22, tw, 44);
+    ctx.fillStyle = '#ffd23f';
+    ctx.fillText(game.hint.text, cx, y + 1);
+  }
+
+  /** Threat level co-op (DDA yang terlihat): pojok kanan atas arena. */
+  drawThreat(game) {
+    if (game.mode !== 'coop') return;
+    const ctx = this.ctx;
+    const lvl = game.coop.threat;
+    const x = W - CONFIG.SAFE_RIGHT - 16;
+    const y = CONFIG.ZONE_B.top + 14;
+    for (let i = 5; i >= 1; i--) {
+      ctx.fillStyle = i <= lvl ? (lvl >= 4 ? '#ff4040' : lvl >= 3 ? '#ffd23f' : '#4ade4a') : '#33384d';
+      ctx.fillRect(x - (5 - i + 1) * 16, y + 2, 12, 16);
     }
+    ctx.font = `14px ${HUD_FONT}`;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#cfd6e6';
+    ctx.fillText('ANCAMAN', x - 5 * 16 - 10, y + 4);
+  }
+
+  /** Bar HP boss besar di atas arena (3 segmen). */
+  drawBossBar(game, now) {
+    const b = game.coop.boss;
+    if (!b || !game.planes.has(b.id)) return;
+    const ctx = this.ctx;
+    const left = CONFIG.SAFE_LEFT + 40;
+    const right = W - CONFIG.SAFE_RIGHT - 40;
+    const y = CONFIG.ZONE_B.top + 44;
+    const w = right - left;
+    const f = Math.max(0, b.hp / b.maxHp);
+    ctx.fillStyle = 'rgba(5,8,20,0.85)';
+    ctx.fillRect(left - 6, y - 6, w + 12, 30);
+    ctx.fillStyle = '#3a1020';
+    ctx.fillRect(left, y, w, 18);
+    ctx.fillStyle = Math.floor(now / 100) % 2 && now < b.flashUntil ? '#ffffff' : f > 2 / 3 ? '#ff4d5a' : f > 1 / 3 ? '#ff8c1a' : '#ff2040';
+    ctx.fillRect(left, y, Math.round((w * f) / 4) * 4, 18);
+    ctx.fillStyle = '#0b0d1a';
+    ctx.fillRect(left + w / 3 - 2, y, 4, 18);
+    ctx.fillRect(left + (2 * w) / 3 - 2, y, 4, 18);
+    ctx.font = `16px ${HUD_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff';
+    ctx.fillText(`BOSS  ${Math.ceil(b.hp)} / ${b.maxHp}`, (left + right) / 2, y + 10);
+  }
+
+  drawSniperAim(p, now) {
+    const t = p.target;
+    if (!t) return;
+    const ctx = this.ctx;
+    const k = Math.min(1, (now - (p.chargeStart || now)) / (p.ai?.charge || 1500));
+    ctx.save();
+    ctx.globalAlpha = 0.35 + 0.5 * k;
+    ctx.strokeStyle = Math.floor(now / 80) % 2 ? '#ff2040' : '#ffffff';
+    ctx.lineWidth = 2 + 2 * k;
+    ctx.setLineDash([10, 8]);
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(t.x, t.y);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawMissile(m) {
+    const ctx = this.ctx;
+    ctx.fillStyle = 'rgba(255,200,120,0.5)';
+    for (const tp of m.trail) ctx.fillRect(Math.round(tp.x) - 3, Math.round(tp.y) - 3, 6, 6);
+    ctx.save();
+    ctx.translate(Math.round(m.x), Math.round(m.y));
+    ctx.rotate(m.angle);
+    ctx.fillStyle = '#ffd23f';
+    ctx.fillRect(-8, -3, 16, 6);
+    ctx.fillStyle = '#ff4040';
+    ctx.fillRect(6, -3, 4, 6);
+    ctx.restore();
   }
 
   drawKillfeed(game, now) {
@@ -452,7 +627,7 @@ export class Renderer {
   drawToasts(game, now) {
     const ctx = this.ctx;
     const cx = (CONFIG.SAFE_LEFT + W - CONFIG.SAFE_RIGHT) / 2;
-    let y = CONFIG.ZONE_B.top + 70;
+    let y = CONFIG.ZONE_B.top + 205; // di bawah area pengumuman
     ctx.font = `28px ${LBL_FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -529,18 +704,18 @@ export class Renderer {
     const left = CONFIG.SAFE_LEFT;
     const right = W - CONFIG.SAFE_RIGHT;
     const cx = (left + right) / 2;
-    const y0 = CONFIG.ZONE_B.top + 40;
+    const y0 = CONFIG.ZONE_B.top + 30;
 
-    ctx.fillStyle = 'rgba(3,5,14,0.82)';
+    ctx.fillStyle = 'rgba(3,5,14,0.86)';
     ctx.fillRect(0, CONFIG.SAFE_TOP + 180, W, CONFIG.SAFE_BOTTOM - CONFIG.SAFE_TOP - 180);
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `28px ${HUD_FONT}`;
+    ctx.font = `26px ${HUD_FONT}`;
     ctx.fillStyle = '#9aa6c8';
-    ctx.fillText(`RONDE ${r.number} SELESAI`, cx, y0 + 40);
+    ctx.fillText(`RONDE ${r.number} SELESAI`, cx, y0 + 30);
 
-    const title = r.winner ? `${teamName(r.winner)} MENANG!` : 'SERI!';
+    const title = r.winner ? `${game.tname(r.winner)} MENANG!` : 'SERI!';
     const col = r.winner ? TEAM_COLORS[r.winner] : { main: '#fff', light: '#fff' };
     const bounce = Math.sin(now / 160) * 6;
     ctx.font = `64px ${HUD_FONT}`;
@@ -549,56 +724,69 @@ export class Renderer {
     if (tw > maxW) ctx.font = `${Math.floor((64 * maxW) / tw)}px ${HUD_FONT}`;
     ctx.lineWidth = 10;
     ctx.strokeStyle = '#000';
-    ctx.strokeText(title, cx, y0 + 150 + bounce);
+    ctx.strokeText(title, cx, y0 + 120 + bounce);
     ctx.fillStyle = col.main;
-    ctx.fillText(title, cx, y0 + 150 + bounce);
+    ctx.fillText(title, cx, y0 + 120 + bounce);
 
-    ctx.font = `48px ${HUD_FONT}`;
+    ctx.font = `44px ${HUD_FONT}`;
     ctx.fillStyle = TEAM_COLORS.A.light;
     ctx.textAlign = 'right';
-    ctx.fillText(String(game.scores.A), cx - 40, y0 + 260);
+    ctx.fillText(String(game.scores.A), cx - 40, y0 + 215);
     ctx.fillStyle = '#fff';
     ctx.textAlign = 'center';
-    ctx.fillText('-', cx, y0 + 260);
+    ctx.fillText('-', cx, y0 + 215);
     ctx.fillStyle = TEAM_COLORS.B.light;
     ctx.textAlign = 'left';
-    ctx.fillText(String(game.scores.B), cx + 40, y0 + 260);
+    ctx.fillText(String(game.scores.B), cx + 40, y0 + 215);
     ctx.textAlign = 'center';
 
-    const mvp = r.mvp;
-    if (mvp) {
-      ctx.font = `30px ${HUD_FONT}`;
-      ctx.fillStyle = '#ffd23f';
-      ctx.fillText('★ MVP ★', cx, y0 + 380);
-      const av = getAvatar(mvp.userId);
-      const size = 140;
-      const ay = y0 + 470;
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx, ay, size / 2, 0, Math.PI * 2);
-      ctx.closePath();
-      ctx.fillStyle = '#222842';
-      ctx.fill();
-      ctx.clip();
-      if (av) ctx.drawImage(av, cx - size / 2, ay - size / 2, size, size);
-      else {
-        ctx.fillStyle = '#fff';
-        ctx.font = `64px ${HUD_FONT}`;
-        ctx.fillText((mvp.uniqueId[0] || '?').toUpperCase(), cx, ay + 4);
+    // tiga kartu: MVP / TOP TAPPER / TOP GIFTER
+    const cards = [
+      { title: '★ MVP', who: r.mvp, value: r.mvp && `${r.mvp.kills} KILL`, color: '#ffd23f' },
+      { title: '❤ TAPPER', who: r.tapper, value: r.tapper && `${r.tapper.likes} LIKE`, color: '#ff6b9a' },
+      { title: '🎁 GIFTER', who: r.gifter, value: r.gifter && `${r.gifter.coins} KOIN`, color: '#7fe0ff' },
+    ];
+    const gap = 18;
+    const cw = (right - left - 40 - gap * 2) / 3;
+    const cy = y0 + 300;
+    cards.forEach((c, i) => {
+      const x = left + 20 + i * (cw + gap);
+      const mx = x + cw / 2;
+      ctx.fillStyle = 'rgba(20,27,58,0.95)';
+      ctx.fillRect(x, cy, cw, 300);
+      ctx.fillStyle = c.color;
+      ctx.fillRect(x, cy, cw, 6);
+      ctx.font = `18px ${HUD_FONT}`;
+      ctx.fillText(c.title, mx, cy + 36);
+      if (!c.who) {
+        ctx.font = `40px ${LBL_FONT}`;
+        ctx.fillStyle = '#5d678c';
+        ctx.fillText('—', mx, cy + 150);
+        return;
       }
-      ctx.restore();
-      ctx.lineWidth = 8;
-      ctx.strokeStyle = TEAM_COLORS[mvp.team]?.main || '#fff';
-      ctx.beginPath();
-      ctx.arc(cx, ay, size / 2, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.font = `44px ${LBL_FONT}`;
+      this.drawAvatarCircle(c.who.userId, c.who.uniqueId, mx, cy + 130, 96, TEAM_COLORS[c.who.team]?.main || '#fff');
+      ctx.font = `30px ${LBL_FONT}`;
       ctx.fillStyle = '#fff';
-      ctx.fillText(`@${short(mvp.uniqueId, 16)}`, cx, ay + 110);
-      ctx.font = `36px ${LBL_FONT}`;
+      ctx.fillText(`@${short(c.who.uniqueId, 11)}`, mx, cy + 212);
+      ctx.font = `32px ${LBL_FONT}`;
+      ctx.fillStyle = c.color;
+      ctx.fillText(c.value, mx, cy + 254);
+    });
+
+    // rekor baru (sesi ini)
+    let ly = cy + 350;
+    ctx.font = `30px ${LBL_FONT}`;
+    for (const rec of r.records || []) {
       ctx.fillStyle = '#ffd23f';
-      ctx.fillText(`${mvp.kills} KILL`, cx, ay + 150);
+      ctx.fillText(`🏅 REKOR BARU: @${short(rec.uniqueId, 14)} ${rec.kills} kill (sebelumnya ${rec.prev})`, cx, ly);
+      ly += 40;
     }
+
+    // pratinjau mode ronde berikutnya
+    const nm = game.nextMode || game.mode;
+    ctx.font = `20px ${HUD_FONT}`;
+    ctx.fillStyle = nm === 'coop' ? TEAM_COLORS.A.light : '#ffd23f';
+    ctx.fillText(nm === 'coop' ? 'BERIKUTNYA: CO-OP · SEMUA vs MESIN' : 'BERIKUTNYA: PVP · KUBU A vs KUBU B', cx, Math.max(ly + 20, cy + 420));
 
     const left_s = Math.max(0, Math.ceil((r.endUntil - now) / 1000));
     ctx.font = `20px ${HUD_FONT}`;
@@ -606,10 +794,114 @@ export class Renderer {
     ctx.fillText(`Ronde baru dalam ${left_s}...`, cx, CONFIG.ZONE_A.bottom - 60);
   }
 
+  drawAvatarCircle(userId, uniqueId, x, y, size, border) {
+    const ctx = this.ctx;
+    const av = getAvatar(userId);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, size / 2, 0, Math.PI * 2);
+    ctx.closePath();
+    ctx.fillStyle = '#222842';
+    ctx.fill();
+    ctx.clip();
+    if (av) ctx.drawImage(av, x - size / 2, y - size / 2, size, size);
+    else {
+      ctx.fillStyle = '#fff';
+      ctx.font = `${Math.round(size * 0.45)}px ${HUD_FONT}`;
+      ctx.fillText((uniqueId[0] || '?').toUpperCase(), x, y + 4);
+    }
+    ctx.restore();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = border;
+    ctx.beginPath();
+    ctx.arc(x, y, size / 2, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
   drawOffline() {
     const ctx = this.ctx;
     ctx.fillStyle = '#ff4040';
     ctx.fillRect(W - CONFIG.SAFE_RIGHT - 20, CONFIG.SAFE_TOP - 24, 12, 12);
+  }
+
+  drawLaser(p, t, now) {
+    const ctx = this.ctx;
+    const col = TEAM_COLORS[p.team];
+    const left = (p.laserUntil - now) / CONFIG.LASER_DURATION_MS; // 1 → 0
+    const flick = 0.75 + 0.25 * Math.sin(now / 25);
+    const ang = Math.atan2(t.y - p.y, t.x - p.x);
+    const sx = p.x + Math.cos(ang) * 30;
+    const sy = p.y + Math.sin(ang) * 30;
+    ctx.save();
+    ctx.lineCap = 'butt';
+    ctx.globalAlpha = 0.35 * flick;
+    ctx.strokeStyle = col.main;
+    ctx.lineWidth = 22 * (0.6 + 0.4 * left);
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(t.x, t.y);
+    ctx.stroke();
+    ctx.globalAlpha = 0.9;
+    ctx.strokeStyle = col.light;
+    ctx.lineWidth = 9 * flick;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    // titik impact
+    const r = 14 + 6 * Math.sin(now / 40);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(Math.round(t.x - r / 2), Math.round(t.y - r / 2), r, r);
+    ctx.restore();
+  }
+
+  drawAnnouncer(game, now) {
+    const a = game.announcer.current;
+    if (!a) return;
+    const ctx = this.ctx;
+    const cx = (CONFIG.SAFE_LEFT + W - CONFIG.SAFE_RIGHT) / 2;
+    // di bawah bar boss & indikator ancaman (baris atas arena)
+    const y = CONFIG.ZONE_B.top + 125;
+    const t = now - a.start;
+    const inK = Math.min(1, t / 160);
+    const outK = Math.min(1, (a.until - now) / 250);
+    const scale = 0.6 + 0.4 * easeOutBack(inK);
+    const col = a.team ? TEAM_COLORS[a.team] : { main: '#ffd23f', light: '#fff3b0' };
+    ctx.save();
+    ctx.globalAlpha = outK;
+    ctx.translate(cx, y);
+    ctx.scale(scale, scale);
+    ctx.font = `30px ${HUD_FONT}`;
+    const maxW = W - CONFIG.SAFE_LEFT - CONFIG.SAFE_RIGHT - 60;
+    let tw = ctx.measureText(a.text).width;
+    if (tw > maxW) {
+      ctx.font = `${Math.floor((30 * maxW) / tw)}px ${HUD_FONT}`;
+      tw = maxW;
+    }
+    ctx.fillStyle = 'rgba(5,8,20,0.88)';
+    ctx.fillRect(-tw / 2 - 26, -36, tw + 52, 72);
+    ctx.fillStyle = col.main;
+    ctx.fillRect(-tw / 2 - 26, -36, tw + 52, 6);
+    ctx.fillRect(-tw / 2 - 26, 30, tw + 52, 6);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#000';
+    ctx.strokeText(a.text, 0, 2);
+    ctx.fillStyle = col.light;
+    ctx.fillText(a.text, 0, 2);
+    ctx.restore();
+  }
+
+  drawDemo(now) {
+    // TikTok belum/terputus: game tetap jalan (bot), beri tanda kecil untuk host
+    const ctx = this.ctx;
+    ctx.font = `14px ${HUD_FONT}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = Math.floor(now / 800) % 2 ? '#ff8c8c' : '#ffd0d0';
+    ctx.fillText('● DEMO · TIKTOK OFFLINE', CONFIG.SAFE_LEFT, CONFIG.SAFE_TOP - 24);
   }
 
   drawAudioLocked(now) {

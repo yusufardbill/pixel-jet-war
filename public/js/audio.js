@@ -159,7 +159,7 @@ export class AudioEngine {
   play(name, data = {}) {
     if (!this.ctx || this.ctx.state !== 'running' || this.state.sfxVolume <= 0) return;
     const now = performance.now();
-    const minGap = { shoot: 35, hit: 30, explode: 60, join: 120, tick: 200 }[name] ?? 0;
+    const minGap = { shoot: 35, hit: 30, explode: 60, join: 120, tick: 200, laser: 150, announce: 300, charge: 400, dive: 250, gift: 150, missile: 200 }[name] ?? 0;
     if (now - (this.lastPlay[name] || 0) < minGap) return;
     this.lastPlay[name] = now;
 
@@ -171,6 +171,8 @@ export class AudioEngine {
     else if (name === 'roundStart') this.duckMusic(0.3, 0.6, 0.8);
     else if (name === 'roundEnd') this.duckMusic(0.25, 2.2, 1.5);
     else if (name === 'suddenDeath') this.duckMusic(0.3, 1.0, 0.8);
+    else if (name === 'airstrike') this.duckMusic(0.3, 1.0, 1.0);
+    else if (name === 'bossWarn') this.duckMusic(0.4, 0.6, 0.8);
   }
 
   // helper sintesis
@@ -255,6 +257,55 @@ const SFX = {
       a.tone({ type: 'triangle', f0: f / 2, t: tt, dur: d + 0.05, gain: 0.4 });
       tt += d;
     }
+  },
+  laser(a, t, { team }) {
+    // charge pendek lalu dengung 2 dtk (vibrato) — cukup jelas tapi tidak menutupi tembakan
+    const base = team === 'B' ? 180 : 220;
+    a.tone({ type: 'sawtooth', f0: base * 2, f1: base * 6, t, dur: 0.12, gain: 0.3, curve: 'exp' });
+    const c = a.ctx;
+    const o = c.createOscillator();
+    const lfo = c.createOscillator();
+    const lfoGain = c.createGain();
+    const g = c.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(base * 3, t + 0.1);
+    lfo.frequency.value = 22;
+    lfoGain.gain.value = base * 0.25;
+    lfo.connect(lfoGain).connect(o.frequency);
+    g.gain.setValueAtTime(0.0001, t + 0.1);
+    g.gain.linearRampToValueAtTime(0.22, t + 0.15);
+    g.gain.setValueAtTime(0.22, t + 1.8);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 2.1);
+    o.connect(g).connect(a.sfxBus);
+    o.start(t + 0.1);
+    lfo.start(t + 0.1);
+    o.stop(t + 2.15);
+    lfo.stop(t + 2.15);
+  },
+  announce(a, t, { priority = 1 }) {
+    const notes = priority >= 3 ? [659.25, 880, 1318.5] : priority >= 2 ? [587.33, 880] : [783.99, 1046.5];
+    notes.forEach((f, i) => a.tone({ type: 'square', f0: f, t: t + i * 0.07, dur: 0.1, gain: 0.35 }));
+  },
+  charge(a, t) {
+    // sniper mulai membidik: nada naik pelan (peringatan)
+    a.tone({ type: 'triangle', f0: 300, f1: 1200, t, dur: 1.4, gain: 0.3, curve: 'lin' });
+  },
+  dive(a, t) {
+    a.tone({ type: 'sawtooth', f0: 1400, f1: 300, t, dur: 0.6, gain: 0.3 });
+  },
+  bossWarn(a, t) {
+    for (let i = 0; i < 3; i++) a.tone({ type: 'square', f0: 220, f1: 180, t: t + i * 0.28, dur: 0.22, gain: 0.45, curve: 'lin' });
+  },
+  gift(a, t, { big }) {
+    const notes = big ? [523.25, 659.25, 783.99, 1046.5, 1318.5] : [783.99, 1046.5, 1318.5];
+    notes.forEach((f, i) => a.tone({ type: 'triangle', f0: f, t: t + i * 0.06, dur: 0.14, gain: 0.4 }));
+  },
+  missile(a, t) {
+    for (let i = 0; i < 4; i++) a.noiseBurst({ t: t + i * 0.07, dur: 0.18, gain: 0.35, filter: 'bandpass', f0: 1200, f1: 3000 });
+  },
+  airstrike(a, t) {
+    a.tone({ type: 'sawtooth', f0: 1800, f1: 200, t, dur: 0.7, gain: 0.3 });
+    for (let i = 0; i < 5; i++) a.noiseBurst({ t: t + 0.5 + i * 0.12, dur: 0.5, gain: 0.8, filter: 'lowpass', f0: 2500, f1: 100 });
   },
   suddenDeath(a, t) {
     for (let i = 0; i < 4; i++) {

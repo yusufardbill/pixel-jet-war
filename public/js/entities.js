@@ -1,9 +1,10 @@
 // Plane, Bullet, Explosion, Particle.
 import { CONFIG } from './config.js';
 import { orbitPose } from './orbit.js';
+import { LikePower } from './power.js';
 
 export class Plane {
-  constructor({ userId, uniqueId, nickname, avatarUrl, team, isBot = false, slot, orbit, now }) {
+  constructor({ userId, uniqueId, nickname, avatarUrl, team, isBot = false, slot, orbit, now, kind, maxHp, scale = 1 }) {
     this.id = userId;
     this.uniqueId = uniqueId;
     this.nickname = nickname || uniqueId;
@@ -12,7 +13,12 @@ export class Plane {
     this.isBot = isBot;
     this.slot = slot;
     this.orbit = orbit;
-    this.hp = CONFIG.MAX_HP;
+    // kind: 'player' | 'bot' (PvP) | 'wingman' (sekutu) | 'enemy' (co-op) | 'boss'
+    this.kind = kind || (isBot ? 'bot' : 'player');
+    this.maxHp = maxHp || CONFIG.MAX_HP;
+    this.hp = this.maxHp;
+    this.scale = scale;
+    this.hitR = CONFIG.HIT_RADIUS * (scale > 1 ? scale * 0.9 : 1);
     this.ammo = 0;
     this.fireCd = 0;
     this.botCd = isBot ? CONFIG.BOT_FIRE_INTERVAL_MS * (0.5 + Math.random()) : 0;
@@ -22,6 +28,26 @@ export class Plane {
     this.muzzleUntil = 0;
     this.glowUntil = 0;
     this.streak = 0;
+    this.power = isBot ? null : new LikePower();
+    // laser overdrive
+    this.laserUntil = 0; // > now → beam aktif
+    this.laserNextTick = 0;
+    this.laserTarget = null;
+    this.laserCdUntil = 0;
+    // AI bot/musuh (diisi botai.js / coop.js)
+    this.personality = null; // 'rookie' | 'hunter' | 'sniper' | 'kamikaze' | ...
+    this.ai = null; // { interval, spread, damage, burst, ... }
+    this.target = null;
+    this.targetUntil = 0;
+    this.chargeUntil = 0; // sniper: sedang membidik (telegraph)
+    this.diving = false; // kamikaze
+    this.expireAt = 0; // wingman dari gift: hilang setelah ini
+    // efek gift
+    this.giftQueue = [];
+    this.giftLockUntil = 0;
+    this.twinUntil = 0;
+    this.overdriveUntil = 0;
+    this.telegraphUntil = 0; // boss: serangan besar akan datang
     this.x = 0;
     this.y = 0;
     this.angle = 0;
@@ -39,6 +65,7 @@ export class Plane {
 
   update(now) {
     this._now = now;
+    if (this.diving) return; // kamikaze: posisi digerakkan coop.js, bukan orbit
     const p = orbitPose(this.orbit, now / 1000);
     this.x = p.x;
     this.y = p.y;
@@ -72,11 +99,14 @@ export class Retreat {
 }
 
 export class Bullet {
-  constructor({ x, y, angle, team, ownerId, ownerName, ownerIsBot, now }) {
+  constructor({ x, y, angle, team, ownerId, ownerName, ownerIsBot, now, damage = CONFIG.BULLET_DAMAGE, speed = CONFIG.BULLET_SPEED, ownerKind = 'player', big = false }) {
     this.x = x;
     this.y = y;
-    this.vx = Math.cos(angle) * CONFIG.BULLET_SPEED;
-    this.vy = Math.sin(angle) * CONFIG.BULLET_SPEED;
+    this.vx = Math.cos(angle) * speed;
+    this.vy = Math.sin(angle) * speed;
+    this.damage = damage;
+    this.ownerKind = ownerKind;
+    this.big = big;
     this.angle = angle;
     this.team = team;
     this.ownerId = ownerId;
@@ -97,6 +127,44 @@ export class Bullet {
     ) {
       this.dead = true;
     }
+  }
+}
+
+/** Rudal homing dari gift (bukan peluru biasa: berbelok mengejar target). */
+export class Missile {
+  constructor({ x, y, angle, target, team, ownerId, ownerName, now, damage = 1 }) {
+    this.x = x;
+    this.y = y;
+    this.angle = angle;
+    this.speed = 260;
+    this.target = target;
+    this.team = team;
+    this.ownerId = ownerId;
+    this.ownerName = ownerName;
+    this.ownerIsBot = false;
+    this.ownerKind = 'player';
+    this.damage = damage;
+    this.born = now;
+    this.dieAt = now + 4000;
+    this.dead = false;
+    this.trail = [];
+  }
+  update(dt, now, retarget) {
+    if (!this.target || this.target.hp <= 0) this.target = retarget(this);
+    if (this.target) {
+      const want = Math.atan2(this.target.y - this.y, this.target.x - this.x);
+      let d = want - this.angle;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      const turn = 5 * dt;
+      this.angle += Math.max(-turn, Math.min(turn, d));
+    }
+    this.speed = Math.min(780, this.speed + 900 * dt);
+    this.trail.push({ x: this.x, y: this.y });
+    if (this.trail.length > 8) this.trail.shift();
+    this.x += Math.cos(this.angle) * this.speed * dt;
+    this.y += Math.sin(this.angle) * this.speed * dt;
+    if (now >= this.dieAt) this.dead = true;
   }
 }
 

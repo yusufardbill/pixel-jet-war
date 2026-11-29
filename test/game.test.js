@@ -24,8 +24,9 @@ function freeze(g, p) {
   p.update(g.time);
 }
 
-function newGame({ bots = false } = {}) {
+function newGame({ bots = false, coop = false } = {}) {
   CONFIG.BOTS_ENABLED = bots;
+  CONFIG.COOP_ENABLED = coop; // tes lama menguji aturan PvP; co-op dites di coop.test.js
   const g = new Game();
   g.botsEnabled = bots;
   return g;
@@ -81,13 +82,21 @@ test('like owner menembak; like non-owner tidak menembakkan pesawat orang lain',
   assert.ok(g.hint, 'hint "komen A/B dulu" muncul');
 });
 
-test('ammo di-cap 10', () => {
+test('paket like dialirkan: 2 langsung, sisanya ±5 dtk, ammo di-cap AMMO_CAP', () => {
   const g = newGame();
   join(g, 'u1', 'A');
   g.tick(STEP);
-  like(g, 'u1', 200);
+  like(g, 'u1', 14);
   g.tick(STEP);
-  assert.equal(g.planes.get('u1').ammo, CONFIG.AMMO_CAP); // tidak ada target → ammo tersimpan
+  const p = g.planes.get('u1');
+  assert.equal(p.ammo, CONFIG.LIKE_INSTANT, 'feedback instan');
+  run(g, 2.5);
+  assert.ok(p.ammo > 5 && p.ammo < 14, `setengah jalan: ${p.ammo}`);
+  run(g, 3);
+  assert.equal(p.ammo, 14, 'semua like terlepas'); // tidak ada target → ammo tersimpan
+  like(g, 'u1', 200);
+  run(g, 6);
+  assert.equal(p.ammo, CONFIG.AMMO_CAP);
 });
 
 test('MAX_HP hit → meledak, skor kubu lawan +1, HP penembak tidak berubah, bisa rejoin kubu lain', () => {
@@ -151,17 +160,17 @@ test('bot yang mati baru muncul lagi setelah BOT_RESPAWN_DELAY_MS', () => {
   g.tick(STEP);
   run(g, 2.1);
   const bot = [...g.planes.values()].find((p) => p.isBot && p.team === 'B');
+  for (const p of g.planes.values()) p.shieldUntil = Infinity; // hanya bot target yang bisa mati
   freeze(g, bot);
   bot.shieldUntil = 0;
   bot.hp = 1;
   CONFIG.AIM_SPREAD_DEG = 0;
   g.fire(g.planes.get('k'), bot);
-  run(g, 2);
+  for (let i = 0; i < 180 && g.planes.has(bot.id); i++) g.tick(STEP); // tunggu peluru sampai
   CONFIG.AIM_SPREAD_DEG = 4;
   assert.equal(g.planes.has(bot.id), false, 'bot mati');
-  for (const p of g.planes.values()) p.shieldUntil = Infinity; // cegah kematian lain selama menunggu
   assert.equal(g.countBots('B'), CONFIG.BOTS_PER_TEAM - 1);
-  run(g, CONFIG.BOT_RESPAWN_DELAY_MS / 1000 - 3);
+  run(g, CONFIG.BOT_RESPAWN_DELAY_MS / 1000 - 1);
   assert.equal(g.countBots('B'), CONFIG.BOTS_PER_TEAM - 1, 'belum respawn');
   run(g, 2);
   assert.equal(g.countBots('B'), CONFIG.BOTS_PER_TEAM, 'respawn setelah jeda');

@@ -82,9 +82,10 @@ export function makeOrbit(slot) {
 export function orbitPose(o, t) {
   const th = o.theta0 + o.w * t;
   const x = o.cx + o.r * Math.cos(th);
-  const y = o.cy + o.r * Math.sin(th);
+  const ry = o.ry ?? o.r; // ry < r → orbit elips (dipakai boss)
+  const y = o.cy + ry * Math.sin(th);
   // turunan posisi → arah terbang
   const vx = -o.r * o.w * Math.sin(th);
-  const vy = o.r * o.w * Math.cos(th);
+  const vy = ry * o.w * Math.cos(th);
   return { x, y, vx, vy, angle: Math.atan2(vy, vx) };
 }

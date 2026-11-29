@@ -25,6 +25,16 @@
           <button data-like="15" class="primary">Like ×15</button>
         </div>
         <div class="row">
+          <span class="muted">Gift:</span>
+          <button data-gift="Rose,1">🌹 Rose (1)</button>
+          <button data-gift="Finger Heart,5">🫰 Finger Heart (5)</button>
+          <button data-gift="Doughnut,30">🍩 Doughnut (30)</button>
+          <button data-gift="Hand Heart,100">💗 Hand Heart (100)</button>
+          <button data-gift="Corgi,299">🐶 Corgi (299)</button>
+          <button data-gift="Galaxy,1000">🌌 Galaxy (1000)</button>
+          <button data-gift="Rose,1,5">🌹 Rose streak ×5</button>
+        </div>
+        <div class="row">
           <input id="free" placeholder="komen bebas, mis. 'A!' atau 'a mantap bang'" />
           <button id="send">Kirim komen</button>
         </div>
@@ -81,6 +91,13 @@
         b.onclick = () => {
           like(uid(), Number(b.dataset.like));
           log(`@${uid()} like ×${b.dataset.like}`);
+        };
+      });
+      document.querySelectorAll('[data-gift]').forEach((b) => {
+        b.onclick = () => {
+          const [name, diamonds, count = '1'] = b.dataset.gift.split(',');
+          socket.emit('sim:gift', { uniqueId: uid(), name, diamonds: Number(diamonds), count: Number(count) });
+          log(`@${uid()} gift ${name} ×${count}`);
         };
       });
       $('send').onclick = () => {

@@ -1,12 +1,14 @@
 // State, update loop, dan aturan game (TRD §3).
 import { CONFIG, TEAM_COLORS } from './config.js';
 import { SlotGrid, makeOrbit } from './orbit.js';
-import { Plane, Bullet, Explosion, Particle, Retreat } from './entities.js';
+import { Plane, Bullet, Missile, Explosion, Particle, Retreat } from './entities.js';
 import { requestAvatar } from './avatars.js';
+import { CoopDirector } from './coop.js';
+import { PERSONALITIES, rollPersonality, chooseBotTarget, updateBotFire } from './botai.js';
+import { giftTier } from './gifts.js';
 
 const DEG = Math.PI / 180;
 const other = (t) => (t === 'A' ? 'B' : 'A');
-const teamName = (t) => (t === 'A' ? CONFIG.TEAM_A_NAME : CONFIG.TEAM_B_NAME);
 
 export class Game {
   constructor() {
@@ -29,12 +31,26 @@ export class Game {
     this.botRespawnQueue = { A: [], B: [] }; // waktu respawn bot yang mati
     this.lastLikeHintAt = -Infinity;
     this.shake = 0;
+    this.missiles = [];
+    this.airstrikes = []; // efek visual serangan udara
+    // mode: 'pvp' (dua kubu) | 'coop' (semua manusia vs mesin). Dipilih di awal ronde
+    // dari jumlah penonton aktif (lihat decideMode).
+    this.mode = 'pvp';
+    this.nextMode = null; // pratinjau mode ronde berikutnya (layar hasil)
+    this.coop = new CoopDirector(this);
+    this.activity = new Map(); // userId manusia → waktu aktivitas terakhir (join/like/gift)
+    this.sessionBest = new Map(); // userId → kill terbanyak dalam satu ronde (sesi ini)
+    this.airstrikeNextAt = 0;
 
     // UI feeds
     this.toasts = [];
     this.killfeed = [];
     this.banners = [];
     this.hint = null;
+    this.announcer = { current: null, queue: [] };
+    this.leader = null; // kubu yang sedang unggul (untuk pengumuman "ambil alih")
+    this.oneMinuteWarned = false;
+    this.overdriveAnnounced = new Set(); // userId yang sudah diumumkan overdrive-nya ronde ini
 
     /** callback(roundSummary) — dipasang main.js untuk kirim ke server */
     this.onRoundEnd = null;
@@ -57,11 +73,45 @@ export class Game {
       try {
         if (ev.type === 'join') this.handleJoin(ev);
         else if (ev.type === 'like') this.handleLike(ev);
+        else if (ev.type === 'gift') this.handleGift(ev);
         else if (ev.type === 'admin') this.handleAdmin(ev);
       } catch (e) {
         console.error('event error', ev, e);
       }
     }
+  }
+
+  /** Nama kubu sesuai mode (co-op: PILOT vs MESIN). */
+  tname(t) {
+    if (this.mode === 'coop') return t === 'A' ? CONFIG.COOP_TEAM_A_NAME : CONFIG.COOP_TEAM_B_NAME;
+    return t === 'A' ? CONFIG.TEAM_A_NAME : CONFIG.TEAM_B_NAME;
+  }
+
+  /** Penonton manusia yang aktif (komen/like/gift) dalam 60 dtk terakhir. */
+  activeHumans() {
+    let n = 0;
+    for (const [, t] of this.activity) if (this.time - t <= 60000) n++;
+    return n;
+  }
+
+  markActive(userId) {
+    if (userId) this.activity.set(userId, this.time);
+    if (this.activity.size > 500) {
+      for (const [id, t] of this.activity) if (this.time - t > 60000) this.activity.delete(id);
+    }
+  }
+
+  /**
+   * Mode ronde berikutnya. Co-op saat 1–2 penonton aktif; PvP saat ≥4 (atau 0 = demo bot vs bot).
+   * H = 3 mempertahankan mode sekarang (hysteresis supaya tidak bolak-balik).
+   */
+  decideMode() {
+    if (!CONFIG.COOP_ENABLED) return 'pvp';
+    const h = this.activeHumans();
+    if (h === 0) return 'pvp';
+    if (h <= 2) return 'coop';
+    if (h >= 4) return 'pvp';
+    return this.mode;
   }
 
   realCount(team) {
@@ -73,6 +123,7 @@ export class Game {
   handleJoin(ev) {
     const { userId } = ev;
     if (!userId || !ev.uniqueId) return;
+    this.markActive(userId);
     if (this.planes.has(userId)) return; // masih hidup → abaikan
     if (this.time < (this.cooldownUntil.get(userId) ?? -Infinity)) return;
     if (this.queue.A.some((q) => q.ev.userId === userId) || this.queue.B.some((q) => q.ev.userId === userId)) {
@@ -83,13 +134,24 @@ export class Game {
     if (team !== 'A' && team !== 'B') {
       team = this.lastTeam.get(userId) ?? this.smallerTeam();
     }
+    if (this.mode === 'coop') {
+      if (team === 'B') this.toast('Mode CO-OP: semua pilot satu kubu lawan MESIN!', 'A');
+      team = 'A';
+    }
 
     if (this.realCount(team) >= CONFIG.MAX_PLANES_PER_TEAM) {
       this.queue[team].push({ ev: { ...ev, team }, ts: this.time });
-      this.toast(`${teamName(team)} penuh, @${short(ev.uniqueId)} antrian #${this.queue[team].length}`, team);
+      this.toast(`${this.tname(team)} penuh, @${short(ev.uniqueId)} antrian #${this.queue[team].length}`, team);
       return;
     }
     this.spawn({ ...ev, team });
+
+    // Ronde demo (belum ada manusia) + penonton pertama datang → langsung mulai co-op,
+    // jangan suruh dia menunggu ronde demo habis.
+    if (CONFIG.COOP_ENABLED && this.mode === 'pvp' && this.round.peakPlayers === 0 && this.round.phase !== 'end') {
+      this.updatePeakPlayers();
+      if (this.decideMode() === 'coop') this.startRound({ forceMode: 'coop' });
+    }
   }
 
   /** Target kill ronde: maks(MIN, PER_PLAYER × pemain asli terbanyak di ronde ini). */
@@ -111,7 +173,6 @@ export class Game {
 
   spawn(ev, opts = {}) {
     const team = ev.team;
-    // Pemain asli menggantikan bot di kubu yang sama.
     let slot = opts.slotIndex !== undefined
       ? this.slots[team].acquireIndex(opts.slotIndex, ev.userId)
       : this.slots[team].acquire(ev.userId);
@@ -120,6 +181,7 @@ export class Game {
       this.retreatBots(team, this.countBots(team) - 1);
       slot = this.slots[team].acquire(ev.userId);
     }
+    if (!slot && opts.force) slot = { index: -1, x: CONFIG.WIDTH / 2, y: (team === 'A' ? CONFIG.ZONE_A : CONFIG.ZONE_B).top + 200 };
     if (!slot) return null;
 
     const plane = new Plane({
@@ -132,19 +194,22 @@ export class Game {
       slot,
       orbit: makeOrbit(slot),
       now: this.time,
+      kind: opts.kind,
+      maxHp: opts.maxHp,
+      scale: opts.scale,
     });
-    if (opts.hp !== undefined) plane.hp = Math.max(1, Math.min(CONFIG.MAX_HP, opts.hp));
+    if (opts.hp !== undefined) plane.hp = Math.max(1, Math.min(plane.maxHp, opts.hp));
     this.planes.set(plane.id, plane);
     this.cooldownUntil.set(plane.id, this.time + CONFIG.JOIN_COOLDOWN_MS);
     if (!plane.isBot) {
       this.lastTeam.set(plane.id, team);
       requestAvatar(plane.id, plane.avatarUrl);
       if (!this.roundKills.has(plane.id)) {
-        this.roundKills.set(plane.id, { uniqueId: plane.uniqueId, team, kills: 0 });
+        this.roundKills.set(plane.id, newStats(plane.uniqueId, team));
       }
       this.roundKills.get(plane.id).team = team;
       if (!opts.silent) {
-        this.toast(`✈ @${short(plane.uniqueId)} gabung ${teamName(team)}`, team);
+        this.toast(`✈ @${short(plane.uniqueId)} gabung ${this.tname(team)}`, team);
         this.sound('join', { team });
       }
     }
@@ -152,11 +217,12 @@ export class Game {
   }
 
   handleLike(ev) {
+    this.markActive(ev.userId);
     const plane = this.planes.get(ev.userId);
     if (!plane || plane.isBot) {
       if (this.time - this.lastLikeHintAt >= CONFIG.NO_TARGET_HINT_THROTTLE_MS) {
         this.lastLikeHintAt = this.time;
-        this.hint = { text: 'Komen A / B dulu buat dapet pesawat ✈', until: this.time + 3500 };
+        this.hint = { text: this.mode === 'coop' ? 'Komen JOIN dulu buat dapet pesawat ✈' : 'Komen A / B dulu buat dapet pesawat ✈', until: this.time + 3500 };
       }
       return;
     }
@@ -165,9 +231,117 @@ export class Game {
       requestAvatar(plane.id, plane.avatarUrl);
     }
     if (this.round.phase === 'end') return; // tembakan dimatikan
-    const n = Math.max(1, Number(ev.count) || 1);
-    plane.ammo = Math.min(plane.ammo + n, CONFIG.AMMO_CAP);
+    const rk = this.roundKills.get(plane.id);
+    if (rk) rk.likes += Math.max(1, Number(ev.count) || 1);
+    const instant = plane.power.add(ev.count, this.time);
+    plane.ammo = Math.min(plane.ammo + instant, CONFIG.AMMO_CAP);
     plane.glowUntil = this.time + 350;
+  }
+
+  /**
+   * Gift → efek tetap per tier koin. Pengirim tanpa pesawat otomatis dideploy (gift tidak
+   * boleh terbuang). Efek masuk antrian per jet; streak ×N = N efek (dibatasi antrian).
+   */
+  handleGift(ev) {
+    if (!ev.userId || !ev.uniqueId) return;
+    this.markActive(ev.userId);
+    const tier = giftTier(ev.diamonds);
+    let plane = this.planes.get(ev.userId);
+    if (!plane) {
+      this.cooldownUntil.delete(ev.userId); // gift melewati cooldown join
+      this.handleJoin({ ...ev, type: 'join', team: this.lastTeam.get(ev.userId) || 'AUTO' });
+      plane = this.planes.get(ev.userId);
+    }
+    if (!plane || plane.isBot) return;
+    const count = Math.max(1, Math.min(Number(ev.count) || 1, CONFIG.GIFT_QUEUE_MAX));
+    for (let i = 0; i < count && plane.giftQueue.length < CONFIG.GIFT_QUEUE_MAX; i++) plane.giftQueue.push(tier);
+    const rk = this.roundKills.get(plane.id);
+    if (rk) rk.coins += Math.max(1, Number(ev.diamonds) || 1) * Math.max(1, Number(ev.count) || 1);
+    const who = `@${short(plane.uniqueId)}`;
+    const name = String(ev.giftName || 'Gift').slice(0, 16);
+    this.announce(`${who} ${name}${count > 1 ? ` ×${count}` : ''} → ${tier.label}!`, {
+      team: plane.team,
+      priority: tier.min >= 100 ? 3 : 2,
+    });
+    this.sound('gift', { big: tier.min >= 100 });
+  }
+
+  /** Jalankan antrian efek gift satu jet. */
+  updateGifts(p, now) {
+    if (!p.giftQueue.length || now < p.giftLockUntil || this.round.phase === 'end') return;
+    const tier = p.giftQueue[0];
+    if (tier.effect === 'airstrike' && now < this.airstrikeNextAt) return; // jeda global
+    p.giftQueue.shift();
+    p.giftLockUntil = now + tier.lockMs;
+    switch (tier.effect) {
+      case 'laser':
+        // sama persis dengan laser dari meter like
+        p.power.meter = Math.max(p.power.meter, CONFIG.OVERDRIVE_FULL);
+        p.laserCdUntil = 0;
+        break;
+      case 'twin':
+        p.twinUntil = now + 5000;
+        break;
+      case 'missiles':
+        this.launchMissiles(p, 4);
+        break;
+      case 'overdrive':
+        p.overdriveUntil = now + 8000;
+        p.power.meter = Math.max(p.power.meter, CONFIG.OVERDRIVE_FULL);
+        p.laserCdUntil = 0;
+        break;
+      case 'wingman':
+        this.spawnWingman({ name: `${short(p.uniqueId, 9)}✈`, team: p.team, expireAt: now + 30000 });
+        break;
+      case 'airstrike':
+        this.airstrikeNextAt = now + CONFIG.AIRSTRIKE_SPACING_MS;
+        this.airstrike(p);
+        break;
+    }
+  }
+
+  launchMissiles(p, n) {
+    const t = this.nearestTarget(p);
+    for (let i = 0; i < n; i++) {
+      const base = t ? Math.atan2(t.y - p.y, t.x - p.x) : p.team === 'A' ? -Math.PI / 2 : Math.PI / 2;
+      this.missiles.push(
+        new Missile({
+          x: p.x,
+          y: p.y,
+          angle: base + (i - (n - 1) / 2) * 0.5,
+          target: t,
+          team: p.team,
+          ownerId: p.id,
+          ownerName: p.uniqueId,
+          now: this.time,
+        }),
+      );
+    }
+    this.sound('missile');
+  }
+
+  /** Serangan udara: tiap musuh kena min(40% HP maks, 6) — kuat, tapi tidak instan-kill dari penuh. */
+  airstrike(p) {
+    const src = { team: p.team, ownerId: p.id, ownerName: p.uniqueId, ownerIsBot: false, ownerKind: 'player' };
+    for (const q of [...this.planes.values()]) {
+      if (q.team === p.team || q.shielded) continue;
+      this.airstrikes.push({ x: q.x, y: q.y, at: this.time + Math.random() * 500 });
+      this.applyDamage(q, Math.min(q.maxHp * 0.4, 6), src);
+    }
+    this.shake = Math.min(18, this.shake + 12);
+    this.sound('airstrike');
+  }
+
+  /** Wingman: bot sekutu (lebih lemah, menyerahkan last hit ke manusia). */
+  spawnWingman({ name, team, expireAt = 0 }) {
+    const id = `wing-${name}-${Math.round(this.time)}`;
+    const p = this.spawn({ userId: id, uniqueId: name, nickname: name, avatarUrl: null, team }, { isBot: true, kind: 'wingman', silent: true });
+    if (!p) return null;
+    p.personality = 'wingman';
+    p.ai = { interval: 1300, spread: 10, damage: 1, preferHumans: false };
+    p.botCd = 600;
+    p.expireAt = expireAt;
+    return p;
   }
 
   handleAdmin(ev) {
@@ -207,6 +381,30 @@ export class Game {
   }
 
   // ------------------------------------------------------------------ helpers
+  /**
+   * Pengumuman besar di layar (otomatis menggantikan kerja host). Antrian pendek; prioritas
+   * lebih tinggi menyalip. Yang terlalu lama antre dibuang supaya tidak basi.
+   */
+  announce(text, { team = null, priority = 1, sound = true } = {}) {
+    const a = this.announcer;
+    const item = { text, team, priority, born: this.time };
+    a.queue.push(item);
+    a.queue.sort((x, y) => y.priority - x.priority || x.born - y.born);
+    if (a.queue.length > 3) a.queue.length = 3;
+    if (sound) item.sound = true;
+  }
+
+  updateAnnouncer() {
+    const a = this.announcer;
+    if (a.current && this.time >= a.current.until) a.current = null;
+    a.queue = a.queue.filter((q) => this.time - q.born < 6000);
+    if (!a.current && a.queue.length) {
+      const next = a.queue.shift();
+      a.current = { ...next, start: this.time, until: this.time + CONFIG.ANNOUNCE_MS };
+      if (next.sound) this.sound('announce', { priority: next.priority });
+    }
+  }
+
   sound(name, data) {
     try {
       this.onSound?.(name, data);
@@ -222,7 +420,18 @@ export class Game {
 
   removePlane(p) {
     this.planes.delete(p.id);
-    this.slots[p.team].release(p.slot);
+    if (p.slot && p.slot.index >= 0) this.slots[p.team].release(p.slot);
+    if (p.laserTarget) p.laserTarget = null;
+  }
+
+  boom(x, y, scale = 1) {
+    this.explosions.push(new Explosion(x, y, this.time, scale));
+    for (let i = 0; i < 14; i++) this.particles.push(new Particle(x, y, i % 2 ? '#ffd23f' : '#ff8c1a', this.time));
+    this.sound('explode');
+  }
+
+  chooseTargetFor(p, now = this.time) {
+    return chooseBotTarget(this, p, now);
   }
 
   puff(p) {
@@ -260,34 +469,83 @@ export class Game {
     return best;
   }
 
-  fire(p, target) {
-    // Bidik ke posisi target + sebagian prediksi gerak (AIM_LEAD 0 = posisi saat ini,
-    // 1 = intercept penuh). Peluru tetap lurus, tidak homing.
+  /**
+   * Tembak ke target. Bidik ke posisi target + sebagian prediksi gerak (AIM_LEAD).
+   * Peluru tetap lurus (tidak homing). opts: spreadDeg, offsetDeg, damage, speed, big.
+   */
+  fire(p, target, opts = {}) {
+    const speed = opts.speed || CONFIG.BULLET_SPEED;
     const dist = Math.hypot(target.x - p.x, target.y - p.y);
-    const lead = (dist / CONFIG.BULLET_SPEED) * CONFIG.AIM_LEAD;
+    const lead = (dist / speed) * CONFIG.AIM_LEAD;
     const tx = target.x + (target.vx || 0) * lead;
     const ty = target.y + (target.vy || 0) * lead;
-    const spread = (Math.random() * 2 - 1) * CONFIG.AIM_SPREAD_DEG * DEG;
+    const spreadDeg = opts.spreadDeg ?? CONFIG.AIM_SPREAD_DEG;
+    const spread = (Math.random() * 2 - 1) * spreadDeg * DEG + (opts.offsetDeg || 0) * DEG;
     const angle = Math.atan2(ty - p.y, tx - p.x) + spread;
+    this.fireAngle(p, angle, opts);
+    // twin gun (gift): peluru kedua sejajar
+    if (p.twinUntil > this.time && !opts.noTwin) {
+      const off = 12;
+      const nx = -Math.sin(angle) * off;
+      const ny = Math.cos(angle) * off;
+      this.fireAngle(p, angle, { ...opts, dx: nx, dy: ny, silent: true });
+    }
+  }
+
+  fireAngle(p, angle, opts = {}) {
+    const r = 30 * (p.scale || 1);
     this.bullets.push(
       new Bullet({
-        x: p.x + Math.cos(angle) * 30,
-        y: p.y + Math.sin(angle) * 30,
+        x: p.x + Math.cos(angle) * r + (opts.dx || 0),
+        y: p.y + Math.sin(angle) * r + (opts.dy || 0),
         angle,
         team: p.team,
         ownerId: p.id,
         ownerName: p.uniqueId,
         ownerIsBot: p.isBot,
+        ownerKind: p.kind,
         now: this.time,
+        damage: opts.damage,
+        speed: opts.speed,
+        big: opts.big,
       }),
     );
-    this.sound('shoot', { team: p.team });
+    if (!opts.silent) this.sound('shoot', { team: p.team });
     p.muzzleUntil = this.time + 60;
     p.muzzleAngle = angle;
   }
 
+  /**
+   * Satu pintu untuk semua damage (peluru, laser, rudal, kamikaze, serangan udara).
+   *  - Wingman: damage ke boss ×WINGMAN_BOSS_DAMAGE, dan tidak bisa memberi last hit
+   *    ke musuh biasa (menyisakan 0,5 HP) → kill tetap milik manusia.
+   * @returns true kalau target mati
+   */
+  applyDamage(target, dmg, src) {
+    if (!this.planes.has(target.id) || target.shielded) return false;
+    if (src.ownerKind === 'wingman') {
+      if (target.kind === 'boss') dmg *= CONFIG.WINGMAN_BOSS_DAMAGE;
+      else if (target.hp - dmg <= 0) {
+        target.hp = Math.min(target.hp, 0.5);
+        target.flashUntil = this.time + 80;
+        return false;
+      }
+    }
+    target.hp -= dmg;
+    target.flashUntil = this.time + 80;
+    if (target.hp <= 0) {
+      this.kill(target, src);
+      return true;
+    }
+    return false;
+  }
+
   // ------------------------------------------------------------------ rounds
-  startRound() {
+  startRound({ forceMode } = {}) {
+    const mode = forceMode || this.decideMode();
+    if (mode !== this.mode) this.switchMode(mode);
+    else if (mode === 'coop') this.clearMachines(); // ronde co-op baru: musuh/boss lama dibersihkan
+    this.nextMode = null;
     this.round.number += 1;
     this.round.phase = 'play';
     this.round.timeLeft = CONFIG.ROUND_DURATION_S * 1000;
@@ -295,32 +553,96 @@ export class Game {
     this.round.mvp = null;
     this.round.peakPlayers = 0;
     this.lastTickSec = null;
+    this.leader = null;
+    this.oneMinuteWarned = false;
+    this.overdriveAnnounced.clear();
     this.sound('roundStart');
     this.scores = { A: 0, B: 0 };
     this.roundKills.clear();
     this.lastTeam.clear();
     for (const p of this.planes.values()) {
-      p.hp = CONFIG.MAX_HP;
+      p.hp = p.maxHp;
       p.streak = 0;
       if (!p.isBot) {
         this.lastTeam.set(p.id, p.team);
-        this.roundKills.set(p.id, { uniqueId: p.uniqueId, team: p.team, kills: 0 });
+        this.roundKills.set(p.id, newStats(p.uniqueId, p.team));
       }
+    }
+    if (this.mode === 'coop') this.announce('MODE CO-OP: SEMUA PILOT vs MESIN!', { priority: 3, team: 'A' });
+  }
+
+  /** Bersihkan musuh, boss, dan peluru/rudal (dipakai saat ronde co-op baru). */
+  clearMachines() {
+    for (const p of [...this.planes.values()]) {
+      if (p.kind === 'enemy' || p.kind === 'boss') {
+        this.removePlane(p);
+        if (p.kind === 'enemy') this.retreats.push(new Retreat(p, this.time));
+      }
+    }
+    this.bullets = [];
+    this.missiles = [];
+    this.coop.reset();
+  }
+
+  /** Ganti mode di awal ronde: bersihkan bot/musuh mode lama, pindahkan manusia ke kubu A (co-op). */
+  switchMode(mode) {
+    for (const p of [...this.planes.values()]) {
+      if (p.isBot) {
+        this.removePlane(p);
+        if (p.kind !== 'boss') this.retreats.push(new Retreat(p, this.time));
+      }
+    }
+    this.botRespawnQueue = { A: [], B: [] };
+    this.bullets = [];
+    this.missiles = [];
+    this.mode = mode;
+    if (mode === 'coop') {
+      for (const p of [...this.planes.values()]) {
+        if (p.team !== 'B') continue;
+        // pindah kubu: spawn ulang di A (identitas & antrian gift tetap)
+        const queue = p.giftQueue;
+        this.removePlane(p);
+        const np = this.spawn({ userId: p.id, uniqueId: p.uniqueId, nickname: p.nickname, avatarUrl: p.avatarUrl, team: 'A' }, { silent: true });
+        if (np) np.giftQueue = queue;
+      }
+      this.coop.reset();
     }
   }
 
   endRound(winner) {
     if (this.round.phase === 'end') return;
     let mvp = null;
+    let tapper = null;
+    let gifter = null;
+    const records = [];
     for (const [userId, r] of this.roundKills) {
       if (r.kills > 0 && (!mvp || r.kills > mvp.kills)) mvp = { userId, ...r };
+      if (r.likes > 0 && (!tapper || r.likes > tapper.likes)) tapper = { userId, ...r };
+      if (r.coins > 0 && (!gifter || r.coins > gifter.coins)) gifter = { userId, ...r };
+      const best = this.sessionBest.get(userId) || 0;
+      if (r.kills > best) {
+        if (r.kills >= 3 && best > 0) records.push({ userId, uniqueId: r.uniqueId, kills: r.kills, prev: best });
+        this.sessionBest.set(userId, r.kills);
+      }
     }
     this.round.phase = 'end';
     this.round.winner = winner;
     this.round.mvp = mvp;
+    this.round.tapper = tapper;
+    this.round.gifter = gifter;
+    this.round.records = records.slice(0, 3);
+    this.nextMode = this.decideMode();
+    for (const x of [tapper, gifter]) if (x) requestAvatar(x.userId, this.planes.get(x.userId)?.avatarUrl);
     this.round.endUntil = this.time + CONFIG.ROUND_END_SCREEN_MS;
     this.bullets = [];
-    for (const p of this.planes.values()) p.ammo = 0;
+    for (const p of this.planes.values()) {
+      p.ammo = 0;
+      p.laserUntil = 0;
+      p.laserTarget = null;
+      p.chargeUntil = 0;
+      p.telegraphUntil = 0;
+    }
+    this.missiles = [];
     this.sound('roundEnd', { winner });
     if (mvp) requestAvatar(mvp.userId, this.planes.get(mvp.userId)?.avatarUrl);
     this.onRoundEnd?.({
@@ -340,12 +662,20 @@ export class Game {
     }
     r.timeLeft -= dtMs;
     const secs = Math.ceil(r.timeLeft / 1000);
+    if (this.mode === 'pvp' && r.phase === 'play' && !this.oneMinuteWarned && secs <= 60 && secs > 55) {
+      this.oneMinuteWarned = true;
+      this.announce('1 MENIT LAGI!', { priority: 2 });
+    }
     if (secs <= 10 && secs > 0 && secs !== this.lastTickSec) {
       this.lastTickSec = secs;
       this.sound('tick', { secs });
     }
     if (r.timeLeft > 0) return;
     r.timeLeft = 0;
+    if (this.mode === 'coop') {
+      this.endRound('B'); // waktu habis, boss belum jatuh → MESIN menang
+      return;
+    }
     if (r.phase === 'play') {
       if (this.scores.A === this.scores.B) {
         r.phase = 'sudden';
@@ -364,7 +694,7 @@ export class Game {
   // ------------------------------------------------------------------ combat
   kill(victim, bullet) {
     this.removePlane(victim);
-    this.explosions.push(new Explosion(victim.x, victim.y, this.time, 1));
+    this.explosions.push(new Explosion(victim.x, victim.y, this.time, victim.scale || 1));
     const colors = [TEAM_COLORS[victim.team].main, TEAM_COLORS[victim.team].light, '#ffd23f', '#ff8c1a', '#ffffff'];
     for (let i = 0; i < 22; i++) this.particles.push(new Particle(victim.x, victim.y, colors[i % colors.length], this.time));
     this.shake = Math.min(12, this.shake + 5);
@@ -379,7 +709,23 @@ export class Game {
       else this.roundKills.set(bullet.ownerId, { uniqueId: bullet.ownerName, team: bullet.team, kills: 1 });
     }
     const shooter = this.planes.get(bullet.ownerId);
-    if (shooter) shooter.streak += 1;
+    if (shooter) {
+      shooter.streak += 1;
+      if (!shooter.isBot) {
+        const s = shooter.streak;
+        const who = `@${short(shooter.uniqueId)}`;
+        if (s === 3) this.announce(`${who} ON FIRE! 🔥`, { team: shooter.team, priority: 2 });
+        else if (s === 5) this.announce(`${who} ACE! ✈✈✈`, { team: shooter.team, priority: 3 });
+        else if (s >= 8 && s % 4 === 0) this.announce(`${who} TAK TERHENTIKAN! ${s} KILL`, { team: shooter.team, priority: 3 });
+      }
+    }
+    if (scoring && this.round.phase === 'play' && this.mode === 'pvp') {
+      const lead = this.scores.A === this.scores.B ? null : this.scores.A > this.scores.B ? 'A' : 'B';
+      if (lead && this.leader && lead !== this.leader) {
+        this.announce(`${this.tname(lead)} AMBIL ALIH!`, { team: lead, priority: 2 });
+      }
+      if (lead) this.leader = lead;
+    }
 
     this.killfeed.push({
       killer: bullet.ownerName,
@@ -390,9 +736,17 @@ export class Game {
     });
     while (this.killfeed.length > CONFIG.KILLFEED_MAX) this.killfeed.shift();
 
-    if (victim.isBot) {
+    if (victim.kind === 'bot') {
       this.botRespawnQueue[victim.team].push(this.time + CONFIG.BOT_RESPAWN_DELAY_MS);
       this.botRespawnQueue[victim.team].sort((a, b) => a - b);
+    }
+    if (victim.kind === 'player' && this.mode === 'coop') this.coop.onHumanDeath(this.time);
+    if (victim.kind === 'boss' && this.mode === 'coop') {
+      this.shake = 20;
+      for (let i = 0; i < 4; i++) this.airstrikes.push({ x: victim.x + (Math.random() - 0.5) * 160, y: victim.y + (Math.random() - 0.5) * 80, at: this.time + i * 150 });
+      this.announce('BOSS JATUH! 🏆', { priority: 3, team: 'A' });
+      this.endRound('A');
+      return;
     }
     if (!victim.isBot) {
       this.banners.push({ text: `@${short(victim.uniqueId)} tertembak! Komen JOIN buat balik`, until: this.time + 3000 });
@@ -400,8 +754,46 @@ export class Game {
     }
 
     if (this.round.phase === 'sudden' && scoring) this.endRound(bullet.team);
-    else if (this.round.phase === 'play' && this.scores[bullet.team] >= this.targetKills()) {
+    else if (this.mode === 'pvp' && this.round.phase === 'play' && this.scores[bullet.team] >= this.targetKills()) {
       this.endRound(bullet.team);
+    }
+  }
+
+  // ------------------------------------------------------------------ laser overdrive
+  updateLaser(p, now) {
+    if (now < p.laserUntil) {
+      if (now < p.laserNextTick) return;
+      p.laserNextTick += CONFIG.LASER_TICK_MS;
+      let t = p.laserTarget;
+      if (!t || !this.planes.has(t.id) || t.shielded) t = p.laserTarget = this.nearestTarget(p);
+      if (!t) return;
+      if (Math.random() < 0.6) this.particles.push(new Particle(t.x, t.y, TEAM_COLORS[p.team].light, now));
+      const src = { team: p.team, ownerId: p.id, ownerName: p.uniqueId, ownerIsBot: false, ownerKind: 'player' };
+      if (this.applyDamage(t, CONFIG.LASER_TICK_DAMAGE, src)) p.laserTarget = null;
+      return;
+    }
+    if (p.laserUntil) {
+      // beam baru selesai → mulai cooldown, reset status beam
+      p.laserCdUntil = p.laserUntil + CONFIG.LASER_COOLDOWN_MS;
+      p.laserUntil = 0;
+      p.laserTarget = null;
+    }
+    if (!p.power.full || now < p.laserCdUntil) return;
+    const t = this.nearestTarget(p);
+    if (!t) return; // meter disimpan sampai ada target
+    this.fireLaser(p, t, now);
+  }
+
+  fireLaser(p, t, now) {
+    p.power.consume();
+    p.laserTarget = t;
+    p.laserUntil = now + CONFIG.LASER_DURATION_MS;
+    p.laserNextTick = now;
+    this.sound('laser', { team: p.team });
+    if (!this.overdriveAnnounced.has(p.id)) {
+      // umumkan sekali per pemain per ronde: mengajari penonton bahwa tap cepat = laser
+      this.overdriveAnnounced.add(p.id);
+      this.announce(`@${short(p.uniqueId)} OVERDRIVE! ⚡ LASER`, { team: p.team, priority: 1 });
     }
   }
 
@@ -413,7 +805,7 @@ export class Game {
   }
 
   updateBots() {
-    if (!this.botsEnabled || this.round.phase === 'end') return;
+    if (this.mode !== 'pvp' || !this.botsEnabled || this.round.phase === 'end') return;
     const want = this.botsWanted();
     for (const team of ['A', 'B']) {
       const q = this.botRespawnQueue[team];
@@ -436,10 +828,16 @@ export class Game {
       }
       if (spawnNow) {
         const used = new Set([...this.planes.values()].filter((p) => p.isBot).map((p) => p.uniqueId));
+        const personality = rollPersonality();
+        const label = PERSONALITIES[personality].label;
         let n = 1;
-        while (used.has(botName(n))) n++;
-        const name = botName(n);
-        this.spawn({ userId: `bot-${name}`, uniqueId: name, nickname: name, avatarUrl: null, team }, { isBot: true });
+        while (used.has(botName(label, n))) n++;
+        const name = botName(label, n);
+        const bot = this.spawn({ userId: `bot-${name}`, uniqueId: name, nickname: name, avatarUrl: null, team }, { isBot: true, kind: 'bot' });
+        if (bot) {
+          bot.personality = personality;
+          bot.ai = { ...PERSONALITIES[personality] };
+        }
       }
     }
   }
@@ -473,49 +871,73 @@ export class Game {
 
     this.updatePeakPlayers();
 
-    // 2. orbit
-    for (const p of this.planes.values()) p.update(now);
+    // 2. orbit (+ wingman gift yang habis waktunya pulang)
+    for (const p of [...this.planes.values()]) {
+      if (p.expireAt && now >= p.expireAt) {
+        this.removePlane(p);
+        this.retreats.push(new Retreat(p, now));
+        continue;
+      }
+      p.update(now);
+    }
     this.retreats = this.retreats.filter((r) => r.update(dt));
 
     // 3. tembakan
     if (this.round.phase !== 'end') {
-      for (const p of this.planes.values()) {
+      for (const p of [...this.planes.values()]) {
+        if (!this.planes.has(p.id)) continue;
         if (p.isBot) {
-          p.botCd -= dtMs;
-          if (p.botCd <= 0) {
-            const t = this.nearestTarget(p);
-            if (t) this.fire(p, t);
-            p.botCd = CONFIG.BOT_FIRE_INTERVAL_MS * (0.7 + Math.random() * 0.6);
-          }
+          // musuh co-op & boss diatur coop.js; bot PvP & wingman di sini
+          if (p.kind === 'bot' || p.kind === 'wingman') updateBotFire(this, p, dtMs, now);
         } else {
+          // like mengalir → ammo; interval tembak mengikuti kecepatan tap
+          const released = p.power.update(dtMs, now);
+          if (released) p.ammo = Math.min(p.ammo + released, CONFIG.AMMO_CAP);
           p.fireCd -= dtMs;
-          if (p.ammo > 0 && p.fireCd <= 0) {
+          const overdrive = p.overdriveUntil > now; // gift: tembak cepat tanpa makan ammo
+          if ((p.ammo > 0 || overdrive) && p.fireCd <= 0) {
             const t = this.nearestTarget(p);
             if (t) {
               this.fire(p, t);
-              p.ammo -= 1;
-              p.fireCd = CONFIG.FIRE_INTERVAL_MS;
+              if (!overdrive) p.ammo -= 1;
+              p.fireCd = overdrive ? 200 : p.power.fireInterval(now);
             }
           }
+          this.updateLaser(p, now);
+          this.updateGifts(p, now);
         }
       }
+      if (this.mode === 'coop') this.coop.update(dtMs, now);
     }
 
+    // rudal gift
+    for (const m of this.missiles) {
+      m.update(dt, now, (mm) => this.nearestTarget({ team: mm.team, x: mm.x, y: mm.y }));
+      if (m.dead) continue;
+      for (const q of this.planes.values()) {
+        if (q.team === m.team || q.shielded) continue;
+        if ((q.x - m.x) ** 2 + (q.y - m.y) ** 2 > q.hitR * q.hitR) continue;
+        m.dead = true;
+        this.particles.push(new Particle(m.x, m.y, '#ff8c1a', now));
+        this.applyDamage(q, m.damage, m);
+        this.sound('hit');
+        break;
+      }
+    }
+    this.missiles = this.missiles.filter((m) => !m.dead);
+    this.airstrikes = this.airstrikes.filter((a) => now - a.at < 600);
+
     // 4. peluru + 5. tabrakan
-    const r2 = CONFIG.HIT_RADIUS * CONFIG.HIT_RADIUS;
     for (const b of this.bullets) {
       b.update(dt, now);
       if (b.dead) continue;
       for (const p of this.planes.values()) {
         if (p.team === b.team || p.shielded) continue;
-        if ((p.x - b.x) ** 2 + (p.y - b.y) ** 2 > r2) continue;
+        if ((p.x - b.x) ** 2 + (p.y - b.y) ** 2 > p.hitR * p.hitR) continue;
         b.dead = true;
-        p.hp -= CONFIG.BULLET_DAMAGE;
-        p.flashUntil = now + 80;
         for (let i = 0; i < 3; i++) this.particles.push(new Particle(b.x, b.y, '#ffe9a8', now));
         // 6. kematian & skor (peluru pertama yang diproses dapat credit)
-        if (p.hp <= 0) this.kill(p, b);
-        else this.sound('hit');
+        if (!this.applyDamage(p, b.damage, b)) this.sound('hit');
         break;
       }
     }
@@ -525,8 +947,9 @@ export class Game {
     this.updateBots();
     this.updateQueue();
 
-    // 8. ronde
+    // 8. ronde + announcer
     this.updateRound(dtMs);
+    this.updateAnnouncer();
 
     // 9. cleanup
     this.explosions = this.explosions.filter((e) => !e.done(now));
@@ -554,6 +977,7 @@ export class Game {
   snapshot() {
     return {
       v: 1,
+      mode: this.mode,
       round: {
         number: this.round.number,
         phase: this.round.phase,
@@ -602,8 +1026,12 @@ export class Game {
   }
 }
 
-function botName(n) {
-  return `BOT-${String(n).padStart(2, '0')}`;
+function botName(label, n) {
+  return `${label}-${n}`;
+}
+
+function newStats(uniqueId, team) {
+  return { uniqueId, team, kills: 0, likes: 0, coins: 0 };
 }
 
 export function short(name, n = 12) {

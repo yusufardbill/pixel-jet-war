@@ -23,6 +23,46 @@ Server mencetak tiga URL:
 Tunable gameplay ada di `public/js/config.js`. Semua key bisa di-override lewat query string untuk tes cepat, misalnya:
 `/?ROUND_DURATION_S=60&SHOW_FPS=1&TEAM_A_NAME=TIM%20KOPI`.
 
+## MVP 2 (P0)
+
+Hasil riset ada di [`reports/Riset MVP 2 Pixel Jet War.md`](reports/Riset%20MVP%202%20Pixel%20Jet%20War.md).
+
+- **Like jadi tenaga, bukan ammo per paket.** TikTok mengirim like per paket (±5 dtk sekali, maks ±15). Tiap paket dialirkan merata ±5 dtk, dengan 2 like pertama langsung dipakai supaya ada respons instan. Ammo maks 16.
+- **Kecepatan tap berpengaruh.** Interval tembak 400 ms untuk yang tap santai (≤1,5 like/dtk), turun sampai 300 ms untuk yang tap cepat (≥3,5 like/dtk). Kecepatan efektif dibatasi 4 like/dtk.
+- **Laser overdrive.** Like mengisi meter (bar biru tipis di bawah HP) dengan *diminishing returns*: like ke-1–10 per 5 dtk bernilai 1 poin, ke-11–20 bernilai 0,5, sisanya 0. Meter penuh (30 poin) → beam 2 dtk yang pasti kena (total 4 HP), lalu jeda 4 dtk. Perkiraan: tap 1 like/dtk → laser tiap ±30 dtk, 2,5/dtk → tiap ±13 dtk. Tap 2× lebih cepat **tidak** memberi 2× laser.
+- **Pengumuman otomatis** dengan suara: ON FIRE (3 kill), ACE (5), TAK TERHENTIKAN (8, 12, …), "KUBU X AMBIL ALIH!", "1 MENIT LAGI!", dan overdrive pertama tiap pemain per ronde.
+- **Koneksi lebih tahan.** Versi `tiktok-live-connector` dikunci di 2.5.0, `EULER_API_KEY` opsional (disarankan untuk live rutin), menunggu sesuai `retry-after` saat rate limit, dan penanda **DEMO · TIKTOK OFFLINE** saat koneksi putus (game tetap jalan dengan bot).
+- Semua angka ada di `public/js/config.js` dan masih angka awal dari riset. Kalibrasi lewat live.
+
+## MVP 2 (P1)
+
+- **Mode otomatis sesuai jumlah penonton aktif** (komen/like/gift dalam 60 dtk terakhir). Mode dipilih di awal ronde:
+  - **0 penonton** → demo PvP bot vs bot.
+  - **1–2 penonton** → **Co-op Survival**: semua pilot di satu kubu (+2 wingman) melawan gelombang MESIN, lalu boss.
+  - **≥4 penonton** → PvP KUBU A vs B. Dengan 3 penonton, mode tetap seperti sebelumnya supaya tidak bolak-balik.
+  - Penonton pertama di ronde demo langsung memulai co-op, tanpa menunggu ronde habis.
+- **Co-op:**
+  - **Gelombang musuh:** anggaran `4 + 3×gelombang` (×1,5 tiap gelombang ke-3). Ada 4 tipe musuh: drone, kamikaze (menukik, meledak 3 HP), gunship (tembakan ganda), elite.
+  - **Boss:** muncul saat sisa waktu 95 dtk. HP `160 × (1 + 0,45×(pemain−1))`, 3 tahap (marah → mengamuk). Serangan besarnya ditandai dulu dengan cincin peringatan. Boss jatuh → PILOT menang; waktu habis → MESIN menang.
+  - **Threat level 1–5:** terlihat di layar, naik kalau pemain nyaman dan turun kalau banyak yang mati, maks 1 level per 20 dtk. Yang diatur kecepatan tembak dan akurasi musuh, bukan HP.
+  - **Wingman** memberi damage ×0,5 ke boss dan tidak mengambil last hit, jadi kill tetap milik penonton.
+  - **Hasil simulasi:** 2 penonton menang ±60–75 dtk melawan boss; 1 penonton yang tap cepat menang ±5/6; yang tap santai kalah tipis.
+- **Gift → efek tetap** (tier dari nilai koin, tanpa heal, tanpa acak, tidak instan-menang):
+
+  | Koin | Efek |
+  |---|---|
+  | 1 (Rose) | Laser (sama persis dengan laser dari meter like) |
+  | 5–9 | Twin gun 5 dtk |
+  | 10–99 | 4 rudal homing (1 HP per rudal) |
+  | 100–298 | Overdrive 8 dtk (tembak tiap 200 ms tanpa ammo + 1 laser) |
+  | 299–999 | Wingman bernama pengirim, 30 dtk |
+  | ≥1000 | Serangan udara: tiap musuh kena min(40% HP, 6), jeda global 10 dtk |
+
+  Pengirim tanpa pesawat otomatis dideploy. Streak gift hanya dihitung saat selesai (`repeatEnd`), dan efeknya antre per jet (maks 6). Legenda gift muncul di banner kuning selama 4 dari tiap 12 dtk. **Struktur event gift dari live asli belum diverifikasi**: 10 event gift mentah pertama otomatis disimpan ke `data/raw-gifts.log`.
+- **Bot berkarakter:** ROOKIE (sering meleset), HUNTER (mengincar penonton), SNIPER (membidik 1,5 dtk dengan garis merah, lalu tembakan 2 HP). Bot lebih suka menarget penonton, tapi maks 2 bot per penonton.
+- **Layar hasil 10 dtk:** kartu MVP (kill), TOP TAPPER (like), TOP GIFTER (koin), rekor baru sesi ini, dan pratinjau mode ronde berikutnya.
+- Simulator punya tombol gift (Rose, Finger Heart, Doughnut, Hand Heart, Corgi, Galaxy, streak Rose ×5).
+
 ## Audio
 
 - **Efek suara** (tembak, kena, ledakan, join, countdown 10 detik terakhir, ronde mulai/selesai, sudden death) disintesis langsung di browser, jadi tidak perlu file aset.
@@ -51,7 +91,7 @@ Mount `/app/data` supaya `leaderboard.json`, `snapshot.json`, dan `blocklist.jso
 ```
 server/   index.js (express + socket.io), tiktok.js, commands.js, config.js, store.js
 public/   index.html (game), admin.html, sim.html, panel.css
-public/js main.js, game.js, entities.js, orbit.js, render.js, avatars.js, sprites.js, audio.js, config.js
+public/js main.js, game.js, entities.js, orbit.js, render.js, avatars.js, sprites.js, audio.js, power.js, coop.js, gifts.js, botai.js, config.js
 test/     commands.test.js, game.test.js, e2e.manual.mjs
 data/     blocklist.json (+ leaderboard, snapshot, audio.json, music/ saat runtime)
 ```

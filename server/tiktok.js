@@ -3,6 +3,13 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { TikTokLiveConnection, WebcastEvent, ControlEvent } from 'tiktok-live-connector';
+
+/** Detik/ms tunggu yang diminta server signing saat rate limit (SignatureRateLimitError.retryAfter). */
+export function retryAfterMs(err) {
+  const v = Number(err?.retryAfter);
+  if (!Number.isFinite(v) || v <= 0) return 0;
+  return v > 1000 ? v : v * 1000; // library bisa memberi detik atau ms
+}
 import { config } from './config.js';
 
 const BACKOFF_MIN_MS = 2000;
@@ -39,6 +46,28 @@ export function extractUser(raw) {
 /** Isi komen: `comment` (skema library) atau `content` (skema live asli). */
 export function extractComment(raw) {
   return String(raw?.comment ?? raw?.content ?? '');
+}
+
+/**
+ * Normalisasi event gift. Mendukung skema proto (giftDetails.diamondCount/giftName/giftType)
+ * dan variasi lain (gift.*, extendedGiftInfo.*). Gift streak (giftType 1 / combo) dikirim
+ * berulang selama streak berjalan → hanya dihitung saat repeatEnd (kalau tidak, dobel).
+ * @returns {{ giftId, name, diamonds, count, final: boolean }}
+ */
+export function extractGift(raw) {
+  const d = raw?.giftDetails ?? raw?.gift ?? raw?.extendedGiftInfo ?? {};
+  const diamonds = Number(d.diamondCount ?? d.diamond_count ?? raw?.diamondCount ?? 0) || 0;
+  const giftType = Number(d.giftType ?? d.type ?? raw?.giftType ?? 0);
+  const streakable = giftType === 1 || d.combo === true;
+  const repeatEnd = raw?.repeatEnd === true || Number(raw?.repeatEnd) === 1;
+  const count = Math.max(1, Number(raw?.repeatCount || raw?.comboCount || 1) || 1);
+  return {
+    giftId: String(raw?.giftId ?? d.id ?? ''),
+    name: String(d.giftName ?? d.name ?? raw?.giftName ?? 'Gift'),
+    diamonds,
+    count,
+    final: !streakable || repeatEnd,
+  };
 }
 
 /** Jumlah like dalam satu event: `likeCount` (library) atau `count` (skema lain). */
@@ -88,6 +117,7 @@ export class TikTokBridge extends EventEmitter {
       processInitialData: false,
       enableExtendedGiftInfo: false,
       fetchRoomInfoOnConnect: true,
+      ...(config.eulerApiKey ? { signApiKey: config.eulerApiKey } : {}),
     });
     this.conn = conn;
     this.bindEvents(conn);
@@ -102,8 +132,9 @@ export class TikTokBridge extends EventEmitter {
       if (this.conn !== conn) return;
       const msg = err?.message || String(err);
       console.warn(`[tiktok] connect gagal: ${msg}`);
-      this.setStatus({ tiktok: 'error', error: msg });
-      this.scheduleReconnect();
+      const wait = retryAfterMs(err);
+      this.setStatus({ tiktok: 'error', error: wait ? `${msg} (rate limit, tunggu ${Math.ceil(wait / 1000)} dtk)` : msg });
+      this.scheduleReconnect(wait);
     }
   }
 
@@ -124,10 +155,11 @@ export class TikTokBridge extends EventEmitter {
     } catch {}
   }
 
-  scheduleReconnect() {
+  scheduleReconnect(minWaitMs = 0) {
     if (!this.wantConnected) return;
     clearTimeout(this.retryTimer);
-    const wait = this.retryMs;
+    // hormati retry-after dari server signing, kalau lebih lama dari backoff biasa
+    const wait = Math.max(this.retryMs, minWaitMs);
     this.retryMs = Math.min(this.retryMs * 2, BACKOFF_MAX_MS);
     console.log(`[tiktok] reconnect dalam ${wait / 1000}s`);
     this.setStatus({ tiktok: 'connecting', nextRetryAt: Date.now() + wait });
@@ -166,6 +198,24 @@ export class TikTokBridge extends EventEmitter {
       this.status.lastEventAt = Date.now();
       const count = extractLikeCount(data);
       this.emit('like', { user: extractUser(data), count });
+    });
+
+    let giftRawLogged = 0;
+    conn.on(WebcastEvent.GIFT, (data) => {
+      this.logRaw('gift', data);
+      // skema gift belum diverifikasi di live asli → simpan 10 event mentah pertama untuk dicek
+      if (giftRawLogged < 10) {
+        giftRawLogged++;
+        try {
+          fs.appendFileSync(path.join(config.dataDir, 'raw-gifts.log'), JSON.stringify({ t: Date.now(), data }, (_k, v) => (typeof v === 'bigint' ? String(v) : v)) + '\n');
+        } catch {}
+      }
+      const msgId = data?.common?.msgId ? String(data.common.msgId) : null;
+      const gift = extractGift(data);
+      if (!gift.final) return; // streak masih berjalan
+      if (this.isDuplicate(msgId)) return;
+      this.status.lastEventAt = Date.now();
+      this.emit('gift', { user: extractUser(data), gift });
     });
 
     conn.on(WebcastEvent.STREAM_END, () => {

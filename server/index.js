@@ -77,9 +77,30 @@ function handleLike(rawUser, count) {
   });
 }
 
+function handleGift(rawUser, gift, source) {
+  const user = rememberUser(rawUser);
+  if (!user.userId || !user.uniqueId || store.isBlocked(user.uniqueId)) return;
+  console.log(`[gift] @${user.uniqueId} ${gift.name} ×${gift.count} (${gift.diamonds} koin)${source === 'sim' ? ' (sim)' : ''}`);
+  emitGame({
+    type: 'gift',
+    userId: user.userId,
+    uniqueId: user.uniqueId,
+    nickname: user.nickname,
+    avatarUrl: user.avatarUrl,
+    giftName: gift.name,
+    diamonds: gift.diamonds,
+    count: Math.min(gift.count, 99),
+    ts: Date.now(),
+  });
+}
+
 tiktok.on('chat', ({ user, comment }) => handleChat(user, comment, 'tiktok'));
+tiktok.on('gift', ({ user, gift }) => handleGift(user, gift, 'tiktok'));
 tiktok.on('like', ({ user, count }) => handleLike(user, count));
-tiktok.on('status', (s) => io.to('admin').emit('server:status', s));
+tiktok.on('status', (s) => {
+  io.to('admin').emit('server:status', s);
+  io.to('game').emit('server:link', { live: s.tiktok === 'connected' });
+});
 
 // ---------------------------------------------------------------------------
 // HTTP
@@ -200,6 +221,7 @@ io.on('connection', (socket) => {
   if (role === 'game') {
     socket.join('game');
     socket.emit('audio:state', store.getAudioState());
+    socket.emit('server:link', { live: tiktok.status.tiktok === 'connected' });
     // Game page boleh minta snapshot terakhir. Menulis snapshot/leaderboard hanya
     // untuk game page yang dibuka dengan ?token= (halaman publik hanya menerima).
     socket.on('game:hello', (ack) => {
@@ -237,7 +259,7 @@ io.on('connection', (socket) => {
 
   // efek tes dari admin (tanpa mengubah game)
   socket.on('admin:sfxTest', (name) => {
-    const allowed = ['shoot', 'hit', 'explode', 'join', 'tick', 'roundStart', 'roundEnd', 'suddenDeath'];
+    const allowed = ['shoot', 'hit', 'explode', 'join', 'tick', 'roundStart', 'roundEnd', 'suddenDeath', 'laser', 'announce', 'gift', 'missile', 'airstrike', 'bossWarn', 'charge', 'dive'];
     if (allowed.includes(name)) io.to('game').emit('audio:test', name);
   });
 
@@ -265,6 +287,16 @@ io.on('connection', (socket) => {
     const id = String(uniqueId || '').replace(/^@/, '').slice(0, 24);
     if (!id) return;
     handleLike({ userId: `sim-${id}`, uniqueId: id, nickname: id, avatarUrl: `/avatar/sim-${id}` }, count);
+  });
+
+  socket.on('sim:gift', ({ uniqueId, name, diamonds, count } = {}) => {
+    const id = String(uniqueId || '').replace(/^@/, '').slice(0, 24);
+    if (!id) return;
+    handleGift(
+      { userId: `sim-${id}`, uniqueId: id, nickname: id, avatarUrl: `/avatar/sim-${id}` },
+      { name: String(name || 'Gift').slice(0, 30), diamonds: Number(diamonds) || 1, count: Number(count) || 1, final: true },
+      'sim',
+    );
   });
 
   socket.on('admin:tiktok', async ({ action, username } = {}) => {
