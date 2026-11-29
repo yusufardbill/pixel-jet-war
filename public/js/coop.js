@@ -102,6 +102,7 @@ export class CoopDirector {
     this.nextSpawnAt = this.game.time;
     const spike = this.wave % 3 === 0;
     this.game.announce(spike ? `GELOMBANG ${this.wave}! ⚠ SERBUAN BESAR` : `GELOMBANG ${this.wave}!`, { priority: 2, team: 'B' });
+    if (spike) this.game.voice('waveSpike', { count: this.wave });
   }
 
   spawnEnemy(type) {
@@ -153,6 +154,7 @@ export class CoopDirector {
     if (seg !== this.bossSegment) {
       this.bossSegment = seg;
       g.announce(seg === 2 ? 'BOSS MARAH! ⚠' : 'BOSS MENGAMUK! ⚠⚠', { priority: 3, team: 'B' });
+      g.voice('bossRage');
       g.shake = Math.min(14, g.shake + 8);
     }
     if (g.round.phase === 'end') return;
@@ -266,6 +268,7 @@ export class CoopDirector {
       this.pending = [];
       this.bossAt = now + 3000;
       g.announce('⚠ BOSS DATANG! ⚠', { priority: 3, team: 'B' });
+      g.voice('bossIncoming');
     }
     if (this.phase === 'bossIncoming' && now >= this.bossAt) this.spawnBoss();
 

@@ -18,6 +18,7 @@
           <button id="rnd">🎲</button>
         </div>
         <div class="row">
+          <button id="enter">👀 Masuk live</button>
           <button class="team-a" data-c="a">Join A</button>
           <button class="team-b" data-c="b">Join B</button>
           <button data-c="join">Join</button>
@@ -81,6 +82,10 @@
       const randName = () => NAMES[(Math.random() * NAMES.length) | 0] + ((Math.random() * 999) | 0);
 
       $('rnd').onclick = () => ($('uid').value = randName());
+      $('enter').onclick = () => {
+        socket.emit('sim:enter', { uniqueId: uid() });
+        log(`@${uid()} masuk live`);
+      };
       document.querySelectorAll('[data-c]').forEach((b) => {
         b.onclick = () => {
           chat(uid(), b.dataset.c);

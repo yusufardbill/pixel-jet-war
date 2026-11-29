@@ -202,6 +202,13 @@ export class TikTokBridge extends EventEmitter {
       this.emit('like', { user: extractUser(data), count });
     });
 
+    // penonton masuk live → komentator menyapa (game tidak berubah)
+    conn.on(WebcastEvent.MEMBER, (data) => {
+      this.logRaw('member', data);
+      this.status.lastEventAt = Date.now();
+      this.emit('member', { user: extractUser(data) });
+    });
+
     let giftRawLogged = 0;
     conn.on(WebcastEvent.GIFT, (data) => {
       this.logRaw('gift', data);

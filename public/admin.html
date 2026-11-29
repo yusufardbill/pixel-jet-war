@@ -84,6 +84,27 @@
       </section>
 
       <section class="card">
+        <h2>Komentator suara (TTS)</h2>
+        <div class="row">
+          <label><input id="vEnabled" type="checkbox" /> Aktif</label>
+          <label><input id="vGreet" type="checkbox" /> Sapa penonton yang masuk live</label>
+        </div>
+        <div class="row">
+          <label class="wide">Suara
+            <select id="vName"><option value="">Otomatis (terbaik yang tersedia)</option></select>
+          </label>
+        </div>
+        <div class="row"><label class="wide">Volume <input id="vVol" type="range" min="0" max="100" /> <b id="vVolTxt"></b></label></div>
+        <div class="row"><label class="wide">Kecepatan <input id="vRate" type="range" min="70" max="150" /> <b id="vRateTxt"></b></label></div>
+        <div class="row"><label class="wide">Nada <input id="vPitch" type="range" min="50" max="160" /> <b id="vPitchTxt"></b></label></div>
+        <div class="row">
+          <input id="vText" value="Eh ada Ucup! Ayo main!" />
+          <button id="vTest" class="primary">🔊 Tes suara</button>
+        </div>
+        <p class="muted" id="vInfo">Suara dibuat oleh browser halaman game (Web Speech API, gratis). Daftar suara muncul setelah halaman game terbuka.</p>
+      </section>
+
+      <section class="card">
         <h2>Leaderboard all-time</h2>
         <button id="lbRefresh">Refresh</button>
         <ol id="lb"></ol>
@@ -205,7 +226,45 @@
       socket.on('audio:state', (a) => {
         audioSt = a;
         paintAudio();
+        paintVoice();
       });
+
+      // ---------------- komentator ----------------
+      function paintVoice() {
+        const a = audioSt;
+        $('vEnabled').checked = a.voiceEnabled !== false;
+        $('vGreet').checked = a.voiceGreet !== false;
+        const set = (id, v, txt) => {
+          if (document.activeElement !== $(id)) $(id).value = v;
+          $(id + 'Txt').textContent = txt;
+        };
+        set('vVol', Math.round((a.voiceVolume ?? 0.9) * 100), Math.round((a.voiceVolume ?? 0.9) * 100) + '%');
+        set('vRate', Math.round((a.voiceRate ?? 1.08) * 100), (a.voiceRate ?? 1.08).toFixed(2) + '×');
+        set('vPitch', Math.round((a.voicePitch ?? 1.05) * 100), (a.voicePitch ?? 1.05).toFixed(2));
+        if ($('vName').value !== (a.voiceName || '')) $('vName').value = a.voiceName || '';
+      }
+      socket.on('voice:voices', (list) => {
+        const sel = $('vName');
+        const cur = audioSt.voiceName || '';
+        sel.innerHTML = '<option value="">Otomatis (terbaik yang tersedia)</option>';
+        for (const v of list) {
+          const o = document.createElement('option');
+          o.value = v.name;
+          o.textContent = `${v.name} (${v.lang}${v.local ? ', offline' : ', online'})`;
+          sel.appendChild(o);
+        }
+        sel.value = cur;
+        $('vInfo').textContent = list.length
+          ? `${list.length} suara Indonesia tersedia di browser game. "Google Bahasa Indonesia" biasanya paling natural.`
+          : 'Belum ada suara Indonesia terdeteksi. Buka halaman game di Chrome dulu.';
+      });
+      $('vEnabled').onchange = (e) => setAudio({ voiceEnabled: e.target.checked });
+      $('vGreet').onchange = (e) => setAudio({ voiceGreet: e.target.checked });
+      $('vName').onchange = (e) => setAudio({ voiceName: e.target.value });
+      $('vVol').oninput = (e) => setAudio({ voiceVolume: e.target.value / 100 });
+      $('vRate').oninput = (e) => setAudio({ voiceRate: e.target.value / 100 });
+      $('vPitch').oninput = (e) => setAudio({ voicePitch: e.target.value / 100 });
+      $('vTest').onclick = () => socket.emit('admin:voiceTest', $('vText').value);
       $('sfxVol').oninput = (e) => setAudio({ sfxVolume: e.target.value / 100 });
       $('musicVol').oninput = (e) => setAudio({ musicVolume: e.target.value / 100 });
       $('shuffle').onchange = (e) => setAudio({ shuffle: e.target.checked });

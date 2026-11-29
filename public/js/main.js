@@ -4,6 +4,7 @@ import { buildSprites } from './sprites.js';
 import { Game } from './game.js';
 import { Renderer } from './render.js';
 import { audio } from './audio.js';
+import { createBrowserVoice, listVoices } from './voice.js';
 
 const STEP = 1 / 60;
 const params = new URLSearchParams(location.search);
@@ -17,6 +18,14 @@ let renderer = new Renderer(canvas);
 // Audio: OBS (CEF) mengizinkan autoplay; di browser biasa perlu 1 klik / tombol.
 audio.init();
 game.onSound = (name, data) => audio.play(name, data);
+
+// Komentator suara (Web Speech API, gratis). Diatur dari Admin → kartu "Komentator".
+const voice = createBrowserVoice({ onDuck: (on) => audio.setVoiceDuck(on) });
+game.onVoice = (type, data) => {
+  voice.announcer.mode = game.mode;
+  if (type === 'newRound') return voice.announcer.newRound();
+  voice.announcer.event(type, data);
+};
 // Halaman ber-token: server yang memilih lagu berikutnya (state admin tetap sinkron).
 audio.onEnded = (track) => (canPersist && online ? socket.emit('audio:ended', track) : audio.nextTrack());
 
@@ -49,7 +58,21 @@ socket.on('connect', () => {
 });
 socket.on('disconnect', () => (online = false));
 socket.on('game:event', (ev) => game.push(ev));
-socket.on('audio:state', (s) => audio.setState(s));
+socket.on('audio:state', (s) => {
+  audio.setState(s);
+  voice.apply({
+    enabled: s.voiceEnabled,
+    greetViewers: s.voiceGreet,
+    volume: s.voiceVolume,
+    rate: s.voiceRate,
+    pitch: s.voicePitch,
+    voiceName: s.voiceName,
+  });
+});
+socket.on('voice:test', (text) => voice.test(text));
+const reportVoices = () => socket.emit('voice:voices', listVoices());
+if (voice.supported) speechSynthesis.addEventListener?.('voiceschanged', reportVoices);
+socket.on('connect', () => setTimeout(reportVoices, 500));
 let liveLinked = true; // anggap tersambung sampai server bilang tidak (hindari kedip DEMO saat load)
 socket.on('server:link', (s) => (liveLinked = !!s?.live));
 socket.on('gift:icons', (icons) => renderer.setGiftIcons(icons));
@@ -78,6 +101,7 @@ function frame(t) {
     game.tick(STEP);
     acc -= STEP;
   }
+  voice.announcer.update();
   renderer.draw(game, { dt, offline: !online, audioLocked: audio.locked, demo: CONFIG.SHOW_DEMO_TAG && online && !liveLinked });
 
   fpsFrames++;

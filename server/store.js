@@ -135,6 +135,13 @@ let audioState = {
   track: null,
   playing: false,
   shuffle: true,
+  // komentator suara (TTS)
+  voiceEnabled: true,
+  voiceGreet: true,
+  voiceVolume: 0.9,
+  voiceRate: 1.08,
+  voicePitch: 1.05,
+  voiceName: '',
   ...readJson(AUDIO_FILE, {}),
 };
 
@@ -166,6 +173,13 @@ export function patchAudioState(patch = {}) {
   if ('playing' in patch) next.playing = !!patch.playing;
   if ('shuffle' in patch) next.shuffle = !!patch.shuffle;
   if ('track' in patch) next.track = tracks.includes(patch.track) ? patch.track : null;
+  if ('voiceEnabled' in patch) next.voiceEnabled = !!patch.voiceEnabled;
+  if ('voiceGreet' in patch) next.voiceGreet = !!patch.voiceGreet;
+  if ('voiceVolume' in patch) next.voiceVolume = num01(patch.voiceVolume, next.voiceVolume);
+  const range = (v, lo, hi, d) => (Number.isFinite(Number(v)) ? Math.max(lo, Math.min(hi, Number(v))) : d);
+  if ('voiceRate' in patch) next.voiceRate = range(patch.voiceRate, 0.7, 1.5, next.voiceRate);
+  if ('voicePitch' in patch) next.voicePitch = range(patch.voicePitch, 0.5, 1.6, next.voicePitch);
+  if ('voiceName' in patch) next.voiceName = String(patch.voiceName || '').slice(0, 100);
   if (next.playing && !next.track && tracks.length) next.track = tracks[0];
   audioState = next;
   try {

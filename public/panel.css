@@ -220,3 +220,13 @@ button:disabled {
 .tracks button {
   padding: 4px 10px;
 }
+select {
+  background: #0b1026;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font: inherit;
+  flex: 1;
+  min-width: 0;
+}

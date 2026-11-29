@@ -16,9 +16,9 @@ Server mencetak tiga URL:
 
 | Halaman | URL | Keterangan |
 |---|---|---|
-| Game (OBS) | `http://localhost:3000/?token=ADMIN_TOKEN` | Browser Source 1080×1920. Token opsional; dengan token, snapshot & leaderboard tersimpan |
-| Admin | `/admin?token=ADMIN_TOKEN` | Status TikTok, connect/disconnect, reset ronde, toggle bot, kick/blokir, leaderboard |
-| Simulator | `/sim?token=ADMIN_TOKEN` | Join/like palsu + stress test N user. Jalurnya sama dengan event TikTok |
+| Game (OBS) | `http://localhost:3000/?token=f08d166224cdbfb2a430ea69` | Browser Source 1080×1920. Token opsional; dengan token, snapshot & leaderboard tersimpan |
+| Admin | `/admin?token=f08d166224cdbfb2a430ea69` | Status TikTok, connect/disconnect, reset ronde, toggle bot, kick/blokir, leaderboard |
+| Simulator | `/sim?token=f08d166224cdbfb2a430ea69` | Join/like palsu + stress test N user. Jalurnya sama dengan event TikTok |
 
 Tunable gameplay ada di `public/js/config.js`. Semua key bisa di-override lewat query string untuk tes cepat, misalnya:
 `/?ROUND_DURATION_S=60&SHOW_FPS=1&TEAM_A_NAME=TIM%20KOPI`.
@@ -63,6 +63,19 @@ Hasil riset ada di [`reports/Riset MVP 2 Pixel Jet War.md`](reports/Riset%20MVP%
 - **Layar hasil 10 dtk:** kartu MVP (kill), TOP TAPPER (like), TOP GIFTER (koin), rekor baru sesi ini, dan pratinjau mode ronde berikutnya.
 - Simulator punya tombol gift (Rose, Finger Heart, Doughnut, Hand Heart, Corgi, Galaxy, streak Rose ×5).
 
+## Komentator suara (TTS)
+
+Komentator otomatis yang menyapa dan mengomentari jalannya game dengan **Web Speech API**: gratis, tanpa API key, suaranya dibuat oleh browser halaman game (tetap jalan walaupun server dipindah ke Dokploy).
+
+- **Contoh:** *"Eh ada Ucup! Ayo main!"*, *"Rara melempar 5 mawar! Laser nyala!"*, *"Awas! Boss datang!"*, *"Ucup ON FIRE!"*. Ada 3–8 gaya kalimat per aksi, dan kalimat yang sama tidak dipakai dua kali berturut-turut.
+- **Prioritas:** boss, menang/kalah, sudden death (5) > gift besar, ACE (4) > gift, streak, skor pertama, ambil alih, 1 menit (3) > join (2) > penonton masuk live (1).
+- **Anti-nyerocos:** jatah 6 kalimat per 20 dtk (prioritas ≥4 tetap lolos), antrean maks 4, kalimat basi dibuang. Sapaan dan join yang berdekatan digabung (*"Halo Ucup, Rara, dan 3 lainnya!"*). Tiap penonton disapa sekali per sesi, dan join diumumkan sekali per ronde.
+- **Nama dibersihkan:** huruf hias dinormalkan, emoji dibuang, `kopi_susu88` dibaca "kopi susu". Nama kasar (termasuk gaya `k0nt0l`) tidak dibacakan.
+- **Musik dan efek dikecilkan** selama komentator bicara.
+- **Admin → Komentator suara:** nyala/mati, sapa penonton masuk, pilihan suara (Google Bahasa Indonesia biasanya paling natural), volume, kecepatan, nada, dan tombol tes.
+- **Event "penonton masuk live"** (`member`) dari TikTok dipakai untuk sapaan. Simulator punya tombol 👀 *Masuk live*.
+- **Catatan:** pakai Chrome biasa (bukan OBS Browser Source). Klik halaman game sekali supaya suara aktif. Cek sekali di LIVE Studio bahwa suaranya ikut tertangkap.
+
 ## Audio
 
 - **Efek suara** (tembak, kena, ledakan, join, countdown 10 detik terakhir, ronde mulai/selesai, sudden death) disintesis langsung di browser, jadi tidak perlu file aset.
@@ -91,7 +104,7 @@ Mount `/app/data` supaya `leaderboard.json`, `snapshot.json`, dan `blocklist.jso
 ```
 server/   index.js (express + socket.io), tiktok.js, commands.js, config.js, store.js
 public/   index.html (game), admin.html, sim.html, panel.css
-public/js main.js, game.js, entities.js, orbit.js, render.js, avatars.js, sprites.js, audio.js, power.js, coop.js, gifts.js, botai.js, config.js
+public/js main.js, game.js, entities.js, orbit.js, render.js, avatars.js, sprites.js, audio.js, power.js, coop.js, gifts.js, botai.js, voice.js, config.js
 test/     commands.test.js, game.test.js, e2e.manual.mjs
 data/     blocklist.json (+ leaderboard, snapshot, audio.json, music/ saat runtime)
 ```

@@ -95,7 +95,16 @@ function handleGift(rawUser, gift, source) {
   });
 }
 
+function handleEnter(rawUser) {
+  const user = rememberUser(rawUser);
+  if (!user.userId || !user.uniqueId || store.isBlocked(user.uniqueId)) return;
+  emitGame({ type: 'enter', userId: user.userId, uniqueId: user.uniqueId, nickname: user.nickname, ts: Date.now() });
+}
+
+let voicesList = []; // suara TTS yang tersedia di browser halaman game (dilaporkan game)
+
 tiktok.on('chat', ({ user, comment }) => handleChat(user, comment, 'tiktok'));
+tiktok.on('member', ({ user }) => handleEnter(user));
 tiktok.on('gift', ({ user, gift }) => handleGift(user, gift, 'tiktok'));
 tiktok.on('like', ({ user, count }) => handleLike(user, count));
 tiktok.on('status', (s) => {
@@ -226,6 +235,11 @@ io.on('connection', (socket) => {
     socket.emit('gift:icons', store.getGiftIcons());
     // Game page boleh minta snapshot terakhir. Menulis snapshot/leaderboard hanya
     // untuk game page yang dibuka dengan ?token= (halaman publik hanya menerima).
+    socket.on('voice:voices', (list) => {
+      if (!Array.isArray(list)) return;
+      voicesList = list.slice(0, 60).map((v) => ({ name: String(v?.name || '').slice(0, 100), lang: String(v?.lang || '').slice(0, 20), local: !!v?.local }));
+      io.to('admin').emit('voice:voices', voicesList);
+    });
     socket.on('game:hello', (ack) => {
       if (typeof ack === 'function') ack({ snapshot: trusted ? store.getSnapshot() : null, canPersist: trusted });
     });
@@ -253,6 +267,17 @@ io.on('connection', (socket) => {
   socket.emit('server:status', tiktok.status);
   socket.emit('server:blocklist', store.getBlocklist());
   socket.emit('audio:state', store.getAudioState());
+  socket.emit('voice:voices', voicesList);
+
+  socket.on('admin:voiceTest', (text) => {
+    io.to('game').emit('voice:test', String(text || 'Eh ada Ucup! Ayo main!').slice(0, 200));
+  });
+
+  socket.on('sim:enter', ({ uniqueId, nickname } = {}) => {
+    const id = String(uniqueId || '').replace(/^@/, '').slice(0, 24);
+    if (!id) return;
+    handleEnter({ userId: `sim-${id}`, uniqueId: id, nickname: String(nickname || id).slice(0, 40), avatarUrl: `/avatar/sim-${id}` });
+  });
 
   socket.on('admin:audio', (patch) => {
     if (!patch || typeof patch !== 'object') return;

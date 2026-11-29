@@ -15,6 +15,7 @@ export class AudioEngine {
     this.ctx = null;
     this.state = { sfxVolume: 0.8, musicVolume: 0.7, track: null, playing: false, shuffle: true, tracks: [] };
     this.duck = 1;
+    this.voiceDuckK = 1; // < 1 selama komentator bicara
     this.lastPlay = {}; // throttle per jenis efek
     this.activeShots = 0;
     this.music = new Audio();
@@ -91,14 +92,20 @@ export class AudioEngine {
 
   musicGain() {
     const s = this.state;
-    return clamp01(s.musicVolume) * MUSIC_MAX_GAIN * clamp01(s.sfxVolume) * this.duck;
+    return clamp01(s.musicVolume) * MUSIC_MAX_GAIN * clamp01(s.sfxVolume) * this.duck * this.voiceDuckK;
   }
 
   applyVolumes(immediate = false) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    this.sfxBus.gain.setTargetAtTime(clamp01(this.state.sfxVolume), t, immediate ? 0.001 : 0.05);
+    this.sfxBus.gain.setTargetAtTime(clamp01(this.state.sfxVolume) * (this.voiceDuckK < 1 ? 0.7 : 1), t, immediate ? 0.001 : 0.05);
     this.musicBus.gain.setTargetAtTime(this.musicGain(), t, immediate ? 0.001 : 0.08);
+  }
+
+  /** Komentator bicara → musik turun banyak, efek turun sedikit (suara tetap jelas). */
+  setVoiceDuck(on) {
+    this.voiceDuckK = on ? 0.35 : 1;
+    this.applyVolumes();
   }
 
   syncMusic() {

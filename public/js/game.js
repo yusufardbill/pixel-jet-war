@@ -56,6 +56,9 @@ export class Game {
     this.onRoundEnd = null;
     /** callback(name, data) — hook efek suara (audio.js) */
     this.onSound = null;
+    /** callback(type, data) — hook komentator suara/TTS (voice.js) */
+    this.onVoice = null;
+    this.firstBloodDone = false;
     this.lastTickSec = null;
 
     this.startRound();
@@ -74,6 +77,7 @@ export class Game {
         if (ev.type === 'join') this.handleJoin(ev);
         else if (ev.type === 'like') this.handleLike(ev);
         else if (ev.type === 'gift') this.handleGift(ev);
+        else if (ev.type === 'enter') this.handleEnter(ev);
         else if (ev.type === 'admin') this.handleAdmin(ev);
       } catch (e) {
         console.error('event error', ev, e);
@@ -212,6 +216,7 @@ export class Game {
       if (!opts.silent) {
         this.toast(`✈ @${short(plane.uniqueId)} gabung ${this.tname(team)}`, team);
         this.sound('join', { team });
+        this.voice('join', { userId: plane.id, nickname: plane.nickname, uniqueId: plane.uniqueId, team: this.spokenTeam(team) });
       }
     }
     return plane;
@@ -265,6 +270,7 @@ export class Game {
       priority: tier.min >= 100 ? 3 : 2,
     });
     this.sound('gift', { big: tier.min >= 100 });
+    this.voice('gift', { userId: plane.id, nickname: ev.nickname || plane.nickname, uniqueId: plane.uniqueId, gift: ev.giftName, count, effect: tier.effect, big: tier.min >= 100 });
   }
 
   /** Jalankan antrian efek gift satu jet. */
@@ -404,6 +410,26 @@ export class Game {
       a.current = { ...next, start: this.time, until: this.time + CONFIG.ANNOUNCE_MS };
       if (next.sound) this.sound('announce', { priority: next.priority });
     }
+  }
+
+  /** Nama tim untuk diucapkan (huruf kecil supaya TTS tidak mengeja per huruf). */
+  spokenTeam(t) {
+    const n = this.tname(t).toLowerCase();
+    return n.replace(/ (a|b)$/, (m) => m.toUpperCase());
+  }
+
+  voice(type, data = {}) {
+    try {
+      this.onVoice?.(type, data);
+    } catch (e) {
+      console.warn('voice error', e);
+    }
+  }
+
+  /** Penonton masuk live (belum tentu main) → hanya disapa komentator. */
+  handleEnter(ev) {
+    if (!ev.userId) return;
+    this.voice('enter', { userId: ev.userId, nickname: ev.nickname, uniqueId: ev.uniqueId, playing: this.planes.has(ev.userId) });
   }
 
   sound(name, data) {
@@ -569,7 +595,12 @@ export class Game {
         this.roundKills.set(p.id, newStats(p.uniqueId, p.team));
       }
     }
-    if (this.mode === 'coop') this.announce('MODE CO-OP: SEMUA PILOT vs MESIN!', { priority: 3, team: 'A' });
+    this.firstBloodDone = false;
+    this.voice('newRound', { mode: this.mode });
+    if (this.mode === 'coop') {
+      this.announce('MODE CO-OP: SEMUA PILOT vs MESIN!', { priority: 3, team: 'A' });
+      if (this.round.number > 0) this.voice('coopStart');
+    }
   }
 
   /** Bersihkan musuh, boss, dan peluru/rudal (dipakai saat ronde co-op baru). */
@@ -645,6 +676,11 @@ export class Game {
     }
     this.missiles = [];
     this.sound('roundEnd', { winner });
+    if (this.bossDownSpoken) this.bossDownSpoken = false;
+    else if (!winner) this.voice('draw');
+    else if (this.mode === 'coop' && winner === 'B') this.voice('coopLose');
+    else if (mvp) this.voice('roundWinMvp', { team: this.spokenTeam(winner), nickname: this.planes.get(mvp.userId)?.nickname, uniqueId: mvp.uniqueId });
+    else this.voice('roundWin', { team: this.spokenTeam(winner) });
     if (mvp) requestAvatar(mvp.userId, this.planes.get(mvp.userId)?.avatarUrl);
     this.onRoundEnd?.({
       round: this.round.number,
@@ -666,6 +702,7 @@ export class Game {
     if (this.mode === 'pvp' && r.phase === 'play' && !this.oneMinuteWarned && secs <= 60 && secs > 55) {
       this.oneMinuteWarned = true;
       this.announce('1 MENIT LAGI!', { priority: 2 });
+      this.voice('oneMinute');
     }
     if (secs <= 10 && secs > 0 && secs !== this.lastTickSec) {
       this.lastTickSec = secs;
@@ -683,6 +720,7 @@ export class Game {
         r.timeLeft = CONFIG.SUDDEN_DEATH_S * 1000;
         this.lastTickSec = null;
         this.sound('suddenDeath');
+        this.voice('suddenDeath');
         this.banners.push({ text: 'SUDDEN DEATH! KILL PERTAMA MENANG', until: this.time + 3000, big: true });
       } else {
         this.endRound(this.scores.A > this.scores.B ? 'A' : 'B');
@@ -715,15 +753,27 @@ export class Game {
       if (!shooter.isBot) {
         const s = shooter.streak;
         const who = `@${short(shooter.uniqueId)}`;
-        if (s === 3) this.announce(`${who} ON FIRE! 🔥`, { team: shooter.team, priority: 2 });
-        else if (s === 5) this.announce(`${who} ACE! ✈✈✈`, { team: shooter.team, priority: 3 });
-        else if (s >= 8 && s % 4 === 0) this.announce(`${who} TAK TERHENTIKAN! ${s} KILL`, { team: shooter.team, priority: 3 });
+        const vd = { nickname: shooter.nickname, uniqueId: shooter.uniqueId, count: s };
+        if (s === 3) {
+          this.announce(`${who} ON FIRE! 🔥`, { team: shooter.team, priority: 2 });
+          this.voice('streak3', vd);
+        } else if (s === 5) {
+          this.announce(`${who} ACE! ✈✈✈`, { team: shooter.team, priority: 3 });
+          this.voice('streak5', vd);
+        } else if (s >= 8 && s % 4 === 0) {
+          this.announce(`${who} TAK TERHENTIKAN! ${s} KILL`, { team: shooter.team, priority: 3 });
+          this.voice('streak8', vd);
+        } else if (!this.firstBloodDone) {
+          this.voice('firstBlood', vd);
+        }
+        this.firstBloodDone = true;
       }
     }
     if (scoring && this.round.phase === 'play' && this.mode === 'pvp') {
       const lead = this.scores.A === this.scores.B ? null : this.scores.A > this.scores.B ? 'A' : 'B';
       if (lead && this.leader && lead !== this.leader) {
         this.announce(`${this.tname(lead)} AMBIL ALIH!`, { team: lead, priority: 2 });
+        this.voice('lead', { team: this.spokenTeam(lead) });
       }
       if (lead) this.leader = lead;
     }
@@ -746,6 +796,8 @@ export class Game {
       this.shake = 20;
       for (let i = 0; i < 4; i++) this.airstrikes.push({ x: victim.x + (Math.random() - 0.5) * 160, y: victim.y + (Math.random() - 0.5) * 80, at: this.time + i * 150 });
       this.announce('BOSS JATUH! 🏆', { priority: 3, team: 'A' });
+      this.voice('bossDown');
+      this.bossDownSpoken = true;
       this.endRound('A');
       return;
     }
