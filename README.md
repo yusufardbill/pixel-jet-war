@@ -17,8 +17,7 @@ Server mencetak tiga URL:
 | Halaman | URL | Keterangan |
 |---|---|---|
 | Game (OBS) | `http://localhost:3000/?token=f08d166224cdbfb2a430ea69` | Browser Source 1080×1920. Token opsional; dengan token, snapshot & leaderboard tersimpan |
-| Admin | `/admin?token=f08d166224cdbfb2a430ea69` | Status TikTok, connect/disconnect, reset ronde, toggle bot, kick/blokir, leaderboard |
-| Simulator | `/sim?token=f08d166224cdbfb2a430ea69` | Join/like palsu + stress test N user. Jalurnya sama dengan event TikTok |
+| Admin | `/admin?token=f08d166224cdbfb2a430ea69` | Tab **Kontrol**: status TikTok, connect/disconnect, reset ronde, toggle bot, kick/blokir, audio, komentator, leaderboard. Tab **Simulator** (`/admin?token=…#sim`): join/like/gift palsu + stress test N user, jalurnya sama dengan event TikTok. `/sim` lama otomatis dialihkan ke sini |
 
 Tunable gameplay ada di `public/js/config.js`. Semua key bisa di-override lewat query string untuk tes cepat, misalnya:
 `/?ROUND_DURATION_S=60&SHOW_FPS=1&TEAM_A_NAME=TIM%20KOPI`.
@@ -103,7 +102,7 @@ Mount `/app/data` supaya `leaderboard.json`, `snapshot.json`, dan `blocklist.jso
 
 ```
 server/   index.js (express + socket.io), tiktok.js, commands.js, config.js, store.js
-public/   index.html (game), admin.html, sim.html, panel.css
+public/   index.html (game), admin.html (kontrol + simulator), panel.css
 public/js main.js, game.js, entities.js, orbit.js, render.js, avatars.js, sprites.js, audio.js, power.js, coop.js, gifts.js, botai.js, voice.js, config.js
 test/     commands.test.js, game.test.js, e2e.manual.mjs
 data/     blocklist.json (+ leaderboard, snapshot, audio.json, music/ saat runtime)

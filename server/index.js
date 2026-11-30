@@ -1,4 +1,4 @@
-// Bootstrap: Express (static + admin/sim) + Socket.IO hub + TikTok bridge.
+// Bootstrap: Express (static + admin, simulator jadi tab di admin) + Socket.IO hub + TikTok bridge.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -128,8 +128,9 @@ function requireToken(req, res, next) {
 
 app.disable('x-powered-by');
 app.get('/admin', requireToken, (_req, res) => res.sendFile(path.join(config.publicDir, 'admin.html')));
-app.get('/sim', requireToken, (_req, res) => res.sendFile(path.join(config.publicDir, 'sim.html')));
-app.get(['/admin.html', '/sim.html'], (_req, res) => res.status(404).end());
+// Simulator sekarang tab di halaman admin; /sim lama tetap jalan (bookmark lama).
+app.get('/sim', requireToken, (req, res) => res.redirect(`/admin?token=${encodeURIComponent(req.query.token)}#sim`));
+app.get('/admin.html', (_req, res) => res.status(404).end());
 app.get('/healthz', (_req, res) => res.json({ ok: true, tiktok: tiktok.status.tiktok }));
 app.get('/api/leaderboard', (_req, res) => res.json(store.topLeaderboard(20)));
 
@@ -369,7 +370,7 @@ server.listen(config.port, () => {
   console.log(`\n✈  Pixel Jet War jalan di ${base}`);
   console.log(`   Game (OBS) : ${base}/?token=${config.adminToken}   (pakai token supaya snapshot/leaderboard tersimpan)`);
   console.log(`   Admin      : ${base}/admin?token=${config.adminToken}`);
-  console.log(`   Simulator  : ${base}/sim?token=${config.adminToken}\n`);
+  console.log(`   Simulator  : ${base}/admin?token=${config.adminToken}#sim\n`);
   if (config.autoConnect && config.tiktokUsername) tiktok.connect();
 });
 
