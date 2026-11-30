@@ -252,3 +252,22 @@ select {
   color: var(--text);
   border-bottom-color: var(--accent);
 }
+.upload-ok,
+.upload-err {
+  white-space: pre-line;
+  font-weight: 600;
+  padding: 8px 10px;
+  border-radius: 6px;
+}
+.upload-ok {
+  color: #7dffa8;
+  background: rgba(60, 200, 110, 0.12);
+}
+.upload-err {
+  color: #ff8a93;
+  background: rgba(255, 77, 90, 0.12);
+}
+.card.dropping {
+  border: 2px dashed var(--accent);
+  background: rgba(255, 210, 63, 0.08);
+}

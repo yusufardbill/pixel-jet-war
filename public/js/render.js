@@ -212,6 +212,9 @@ export class Renderer {
     this.drawAnnouncer(game, now);
     this.drawBanners(game, now);
     this.drawCountdown(game, now);
+    // host karakter: posisi atas dimulai di bawah HUD skor
+    const hostSafe = { top: CONFIG.ZONE_B.top, bottom: CONFIG.SAFE_BOTTOM, left: CONFIG.SAFE_LEFT, right: CONFIG.SAFE_RIGHT };
+    info.host?.draw(ctx, hostSafe, { W, H, font: LBL_FONT });
     if (game.round.phase === 'end') this.drawRoundEnd(game, now);
     if (info.offline) this.drawOffline();
     if (info.audioLocked) this.drawAudioLocked(now);
@@ -457,7 +460,7 @@ export class Renderer {
     else if (game.mode === 'coop') {
       const c = game.coop;
       sub = c.phase === 'boss' ? 'CO-OP · LAWAN BOSS' : c.phase === 'bossIncoming' ? 'CO-OP · BOSS DATANG' : `CO-OP · GELOMBANG ${Math.max(1, c.wave)}`;
-    } else sub = r.phase === 'sudden' ? 'SUDDEN DEATH' : `RONDE ${r.number} · TARGET ${game.targetKills()}`;
+    } else sub = r.phase === 'sudden' ? 'PENENTUAN' : `RONDE ${r.number} · TARGET ${game.targetKills()}`;
     ctx.fillText(sub, cx, top + 14);
     ctx.font = `40px ${HUD_FONT}`;
     ctx.fillStyle = pulse ? '#ff4040' : hot ? '#ffd23f' : '#ffffff';
@@ -601,9 +604,10 @@ export class Renderer {
     ctx.textAlign = 'left';
     for (const k of game.killfeed) {
       const fade = Math.min(1, (k.until - now) / 600);
-      const killer = `@${short(k.killer)}`;
-      const mid = ' ✈💥 ';
-      const victim = `@${short(k.victim)}`;
+      const killer = k.killerIsBot ? short(k.killer) : `@${short(k.killer)}`;
+      const mid = k.victimIsBot === false ? ' ✈ ' : ' ✈💥 ';
+      // korban penonton asli tidak disebut namanya, cukup "+1 POIN"
+      const victim = k.victimIsBot === false ? '+1 POIN' : `${short(k.victim)}`;
       const w1 = ctx.measureText(killer).width;
       const w2 = ctx.measureText(mid).width;
       const w3 = ctx.measureText(victim).width;
@@ -645,7 +649,7 @@ export class Renderer {
     ctx.font = `28px ${LBL_FONT}`;
     if (!top.length) {
       ctx.fillStyle = '#7d88ad';
-      ctx.fillText('belum ada kill — tap ❤ buat nembak!', slotX, cy);
+      ctx.fillText('belum ada poin — tap ❤ buat nembak!', slotX, cy);
     }
     top.forEach((p, i) => {
       const x = slotX + i * slotW;
@@ -655,7 +659,7 @@ export class Renderer {
       ctx.fillStyle = TEAM_COLORS[p.team].light;
       ctx.fillText(name, x + 26, cy);
       ctx.fillStyle = '#fff';
-      ctx.fillText(`${p.kills} kill`, x + 26 + ctx.measureText(name).width + 12, cy);
+      ctx.fillText(`${p.kills} poin`, x + 26 + ctx.measureText(name).width + 12, cy);
     });
 
     // antrian (kalau ada) ditaruh di pojok kanan strip
@@ -788,7 +792,7 @@ export class Renderer {
 
     // tiga kartu: MVP / TOP TAPPER / TOP GIFTER
     const cards = [
-      { title: '★ MVP', who: r.mvp, value: r.mvp && `${r.mvp.kills} KILL`, color: '#ffd23f' },
+      { title: '★ MVP', who: r.mvp, value: r.mvp && `${r.mvp.kills} POIN`, color: '#ffd23f' },
       { title: '❤ TAPPER', who: r.tapper, value: r.tapper && `${r.tapper.likes} LIKE`, color: '#ff6b9a' },
       { title: '🎁 GIFTER', who: r.gifter, value: r.gifter && `${r.gifter.coins} KOIN`, color: '#7fe0ff' },
     ];
@@ -824,7 +828,7 @@ export class Renderer {
     ctx.font = `30px ${LBL_FONT}`;
     for (const rec of r.records || []) {
       ctx.fillStyle = '#ffd23f';
-      ctx.fillText(`🏅 REKOR BARU: @${short(rec.uniqueId, 14)} ${rec.kills} kill (sebelumnya ${rec.prev})`, cx, ly);
+      ctx.fillText(`🏅 REKOR BARU: @${short(rec.uniqueId, 14)} ${rec.kills} poin (sebelumnya ${rec.prev})`, cx, ly);
       ly += 40;
     }
 
@@ -979,7 +983,8 @@ export class Renderer {
 const AV = 44;
 function buildBadge(p, avatar) {
   const col = TEAM_COLORS[p.team];
-  const name = `@${short(p.uniqueId)}`;
+  // bot tanpa "@" + label CPU, supaya tidak terlihat seperti akun penonton (interaksi palsu)
+  const name = p.isBot ? `${short(p.uniqueId)} · CPU` : `@${short(p.uniqueId)}`;
   const c = document.createElement('canvas');
   const g = c.getContext('2d');
   const font = `26px ${LBL_FONT}`;

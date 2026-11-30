@@ -13,46 +13,49 @@
 // {cmd}=cara ikut ("komen A atau B" / "komen join").
 // ---------------------------------------------------------------------------
 export const LINES = {
+  // Aturan kalimat (live pernah dibatasi karena "Harassment and Bullying"):
+  //  - nama penonton hanya disebut dalam konteks positif (sapaan, terima kasih, pujian);
+  //  - tanpa kosakata kekerasan (kill, darah, perang, hajar, ampun, ngamuk) dan tanpa menekan penonton.
   enter: [
-    'Eh ada {n}! Ayo main!',
-    'Halo {n}, selamat datang! {cmd} buat ikut perang!',
-    'Wih, {n} mampir! Gas ikut main!',
-    'Selamat datang {n}! Pesawatmu udah nunggu nih.',
-    '{n} datang! Yuk langsung join!',
-    'Halo halo {n}! {cmd} buat dapet pesawat!',
-    'Ada {n} nih! Mau ikut perang?',
-    'Welcome {n}! Jangan cuma nonton, ayo main!',
+    'Eh ada {n}! Halo!',
+    'Halo {n}, selamat datang! {cmd} kalau mau ikut main.',
+    'Wih, {n} mampir! Selamat datang!',
+    'Selamat datang {n}! Santai aja, nonton juga boleh.',
+    '{n} datang! Halo halo!',
+    'Halo {n}! {cmd} buat dapet pesawat.',
+    'Ada {n} nih! Selamat datang ya!',
+    'Welcome {n}! Semoga betah!',
   ],
   enterMany: [
     'Halo {list}! Selamat datang semua!',
-    'Wih rame! Ada {list}. Ayo ikut main!',
-    'Selamat datang {list}! Gas join!',
-    '{list} baru masuk nih. Yuk main bareng!',
+    'Wih rame! Ada {list}. Selamat datang!',
+    'Selamat datang {list}!',
+    '{list} baru masuk nih. Halo semua!',
     'Makin rame! Halo {list}!',
   ],
   join: [
     '{n} masuk {t}!',
     '{n} gabung ke {t}, mantap!',
     '{t} kedatangan {n}!',
-    '{n} pilih {t}! Siap tempur!',
+    '{n} pilih {t}! Siap terbang!',
     'Pesawat {n} meluncur ke {t}!',
-    'Oke, {n} bela {t}!',
+    'Oke, {n} dukung {t}!',
   ],
   joinCoop: [
     '{n} ikut terbang! Ayo lawan mesin!',
-    'Pilot baru: {n}! Siap tempur!',
+    'Pilot baru: {n}! Siap terbang!',
     '{n} gabung skuad! Gas!',
-    'Mantap, {n} turun ke medan perang!',
-    '{n} siap terbang! Hajar mesinnya!',
+    'Mantap, {n} ikut ke angkasa!',
+    '{n} siap terbang bareng tim!',
   ],
   joinMany: [
     '{list} langsung gabung! Mantap!',
-    'Pasukan nambah: {list}!',
-    '{list} siap tempur!',
-    'Gas! {list} ikut perang!',
+    'Pilot nambah: {list}!',
+    '{list} siap terbang!',
+    'Gas! {list} ikut main!',
   ],
   gift: [
-    '{n} melempar {g}! {e}!',
+    '{n} kirim {g}! {e}!',
     'Makasih {n} buat {g}-nya! {e}!',
     'Wih, {g} dari {n}! {e}!',
     '{n} ngirim {g}! Gas, {e}!',
@@ -61,36 +64,36 @@ export const LINES = {
   ],
   giftBig: [
     'Waduh, {n} kirim {g}! {e}! Makasih banyak!',
-    'Gila, {n} ngeluarin {g}! {e}!',
+    'Keren banget, {n} kirim {g}! {e}!',
     'Sultan datang! {n} kirim {g}! {e}!',
     'Terima kasih banyak {n}! {g}! {e}!',
     'Gokil! {g} dari {n}! {e}!',
   ],
   firstBlood: [
     '{n} buka skor!',
-    'Kill pertama dari {n}!',
-    '{n} ambil darah pertama!',
+    'Poin pertama dari {n}!',
+    '{n} cetak skor duluan!',
     'Skor pertama buat {n}!',
-    '{n} langsung panas, kill pertama!',
+    '{n} langsung panas, poin pertama!',
   ],
   streak3: [
-    '{n} lagi panas! Tiga kill beruntun!',
+    '{n} lagi panas! Tiga beruntun!',
     '{n} ON FIRE!',
-    'Wih, {n} ngamuk, tiga kill!',
-    'Hati-hati, {n} lagi on fire!',
-    '{n} nggak ada lawan, tiga beruntun!',
+    'Wih, {n} jago, tiga poin beruntun!',
+    '{n} lagi on fire!',
+    '{n} keren, tiga beruntun!',
   ],
   streak5: [
-    'ACE! {n} lima kill beruntun!',
-    'Gila, {n} dapet ACE!',
-    '{n} jadi ACE! Siapa yang bisa hentiin?',
-    'Luar biasa {n}, lima kill tanpa mati!',
+    'ACE! {n} lima beruntun!',
+    'Mantap, {n} dapet ACE!',
+    '{n} jadi ACE! Keren banget!',
+    'Luar biasa {n}, lima poin beruntun!',
   ],
   streak8: [
-    '{n} tak terhentikan! {c} kill!',
-    'Ada yang bisa stop {n}? Udah {c} kill!',
-    '{n} ngamuk parah, {c} kill!',
-    '{c} kill beruntun! {n} gila banget!',
+    '{n} lagi di puncak! {c} beruntun!',
+    'Hebat, {n} udah {c} poin beruntun!',
+    '{n} jago parah, {c} beruntun!',
+    '{c} beruntun! {n} keren banget!',
   ],
   lead: [
     '{t} ambil alih!',
@@ -102,38 +105,38 @@ export const LINES = {
     'Satu menit lagi!',
     'Waktu tinggal semenit, gas terus!',
     'Semenit terakhir! Tap yang kenceng!',
-    'Tinggal satu menit, jangan kendor!',
+    'Tinggal satu menit, semangat!',
   ],
   suddenDeath: [
-    'Sudden death! Kill pertama menang!',
-    'Seri! Sekarang sudden death!',
-    'Penentuan! Siapa kill duluan, dia menang!',
+    'Penentuan! Poin pertama menang!',
+    'Seri! Sekarang babak penentuan!',
+    'Penentuan! Siapa cetak poin duluan, dia menang!',
   ],
   coopStart: [
     'Mode co-op! Semua pilot lawan mesin!',
     'Kalian satu tim sekarang, lawan mesin!',
-    'Co-op dimulai! Bareng-bareng lawan musuh!',
-    'Semua satu skuad! Hajar mesinnya!',
+    'Co-op dimulai! Bareng-bareng lawan robot!',
+    'Semua satu skuad! Ayo kalahkan mesinnya!',
   ],
   waveSpike: [
     'Gelombang besar datang!',
-    'Awas, serbuan besar!',
-    'Musuh datang rame-rame!',
-    'Siap-siap! Gelombang {c}, serangan besar!',
+    'Awas, rombongan besar!',
+    'Drone datang rame-rame!',
+    'Siap-siap! Gelombang {c}, rombongan besar!',
   ],
   bossIncoming: [
     'Awas! Boss datang!',
-    'Boss masuk arena! Keroyok bareng!',
+    'Boss masuk arena! Lawan bareng-bareng!',
     'Ini dia bossnya! Semua tap sekarang!',
-    'Waspada, boss muncul! Gas serang!',
-    'Bos besar datang, jangan kasih ampun!',
+    'Waspada, boss muncul! Ayo semangat!',
+    'Bos besar datang, kompak ya!',
   ],
-  bossRage: ['Boss marah!', 'Bossnya ngamuk, hati-hati!', 'Awas, boss makin ganas!'],
+  bossRage: ['Boss makin kuat!', 'Bossnya makin cepat, hati-hati!', 'Awas, boss naik level!'],
   bossDown: [
     'Boss jatuh! Kalian keren!',
     'Mantap! Boss berhasil dikalahkan!',
-    'Bossnya tumbang! Gokil!',
-    'Boss down! Pilot menang!',
+    'Bossnya kalah! Gokil!',
+    'Boss beres! Pilot menang!',
   ],
   roundWin: [
     'Ronde selesai! {t} menang!',
@@ -147,7 +150,7 @@ export const LINES = {
     'Ronde buat {t}, MVP {n}, keren!',
   ],
   coopLose: [
-    'Yah, mesin menang kali ini. Ayo revans!',
+    'Yah, mesin menang kali ini. Ayo coba lagi!',
     'Boss lolos! Ronde depan pasti bisa!',
     'Kalah tipis! Ayo coba lagi!',
     'Mesinnya masih terlalu kuat. Ajak teman biar menang!',
@@ -208,10 +211,10 @@ const GIFT_WORDS = {
 const EFFECT_WORDS = {
   laser: ['laser nyala', 'laser siap', 'laser meluncur'],
   twin: ['tembakan ganda', 'senjata kembar aktif', 'dobel tembakan'],
-  missiles: ['rudal meluncur', 'empat rudal ditembak', 'rudal mengejar musuh'],
+  missiles: ['rudal meluncur', 'empat rudal meluncur', 'rudal pelacak aktif'],
   overdrive: ['overdrive aktif', 'mode overdrive', 'tembakan super cepat'],
   wingman: ['wingman datang', 'bala bantuan datang', 'pesawat bantuan meluncur'],
-  airstrike: ['serangan udara', 'bom dijatuhkan', 'serangan udara meluncur'],
+  airstrike: ['bantuan udara', 'bantuan udara datang', 'pesawat bantuan lewat'],
 };
 
 // Kata kasar: nama yang mengandung ini tidak dibacakan.
@@ -240,15 +243,18 @@ export function spokenName(nickname, uniqueId) {
   if (letters(name) < 2) return null;
   name = name.split(' ').slice(0, 3).join(' ');
   if (name.length > 20) name = name.slice(0, 20).replace(/\s+\S*$/, '') || name.slice(0, 20);
-  // cek kata kasar, termasuk gaya "leet" (k0nt0l, 4njing) dan dari username asli
-  const leet = (x) => x.toLowerCase().replace(/[0134578@$]/g, (c) => ({ 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', 8: 'b', '@': 'a', $: 's' })[c]);
-  for (const raw of [name, String(nickname || ''), String(uniqueId || '')]) {
-    const low = leet(raw.normalize('NFKC'));
-    const compact = low.replace(/[^a-z]/g, '');
-    if (BAD_SUBSTR.some((w) => compact.includes(w))) return null;
-    if (low.split(/[^a-z]+/).some((w) => BAD_WORDS.has(w))) return null;
-  }
+  // cek kata kasar, termasuk dari username asli
+  if ([name, nickname, uniqueId].some(isRudeName)) return null;
   return name;
+}
+
+/** Nama/teks mengandung kata kasar? Termasuk gaya "leet" (k0nt0l, 4njing). */
+export function isRudeName(raw) {
+  const leet = (x) => x.toLowerCase().replace(/[0134578@$]/g, (c) => ({ 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', 8: 'b', '@': 'a', $: 's' })[c]);
+  const low = leet(String(raw || '').normalize('NFKC'));
+  const compact = low.replace(/[^a-z]/g, '');
+  if (BAD_SUBSTR.some((w) => compact.includes(w))) return true;
+  return low.split(/[^a-z]+/).some((w) => BAD_WORDS.has(w));
 }
 
 export function giftWord(name) {
@@ -425,8 +431,9 @@ export function pickVoice(preferredName) {
 /**
  * Buat komentator untuk browser. settings: { enabled, greetViewers, volume, rate, pitch, voiceName }
  * onDuck(bool): kecilkan musik/efek selama bicara.
+ * onTalk({ type: 'start'|'boundary'|'end', text, rate, charIndex }): untuk animasi mulut host.
  */
-export function createBrowserVoice({ onDuck } = {}) {
+export function createBrowserVoice({ onDuck, onTalk } = {}) {
   const supported = typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined';
   const settings = { enabled: true, greetViewers: true, volume: 0.9, rate: 1.08, pitch: 1.05, voiceName: '' };
   let watchdog = 0;
@@ -445,9 +452,14 @@ export function createBrowserVoice({ onDuck } = {}) {
       finished = true;
       clearTimeout(watchdog);
       onDuck?.(false);
+      onTalk?.({ type: 'end' });
       done();
     };
-    u.onstart = () => onDuck?.(true);
+    u.onstart = () => {
+      onDuck?.(true);
+      onTalk?.({ type: 'start', text, rate: settings.rate });
+    };
+    u.onboundary = (e) => onTalk?.({ type: 'boundary', charIndex: e.charIndex });
     u.onend = finish;
     u.onerror = finish;
     // Chrome kadang "macet" (onend tidak terpanggil) → paksa selesai

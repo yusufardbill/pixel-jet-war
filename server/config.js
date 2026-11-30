@@ -22,6 +22,8 @@ export const config = {
   debugRaw: bool(clean(process.env.DEBUG_RAW), false),
   // Opsional: API key Euler Stream (server signing). Tanpa key memakai tier gratis bersama per IP.
   eulerApiKey: clean(process.env.EULER_API_KEY),
+  // Batas ukuran upload lagu (MB). File ditulis langsung ke disk, tidak ditampung di RAM.
+  musicMaxMb: Number(clean(process.env.MUSIC_MAX_MB)) || 200,
   rootDir: path.resolve(__dirname, '..'),
   dataDir: path.resolve(__dirname, '..', 'data'),
   publicDir: path.resolve(__dirname, '..', 'public'),

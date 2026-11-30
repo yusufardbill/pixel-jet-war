@@ -123,6 +123,9 @@ test('MAX_HP hit → meledak, skor kubu lawan +1, HP penembak tidak berubah, bis
   assert.equal(killer.hp, 3);
   assert.equal(g.roundKills.get('killer').kills, 1);
   assert.equal(g.killfeed.length, 1);
+  // penonton asli yang jatuh tidak dipermalukan dengan nama (risiko "Harassment and Bullying")
+  assert.equal(g.killfeed[0].victimIsBot, false);
+  assert.ok(g.banners.every((b) => !b.text.includes('victim')), 'nama korban tidak muncul di banner');
 
   run(g, 3.1); // cooldown
   join(g, 'victim', 'A');

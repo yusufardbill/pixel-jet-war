@@ -75,10 +75,19 @@ Komentator otomatis yang menyapa dan mengomentari jalannya game dengan **Web Spe
 - **Event "penonton masuk live"** (`member`) dari TikTok dipakai untuk sapaan. Simulator punya tombol 👀 *Masuk live*.
 - **Catatan:** pakai Chrome biasa (bukan OBS Browser Source). Klik halaman game sekali supaya suara aktif. Cek sekali di LIVE Studio bahwa suaranya ikut tertangkap.
 
+### Host karakter (PixelByte)
+
+Karakter pixel di pojok layar game (`public/js/host.js`) yang mulutnya ikut suara komentator, plus kedip mata dan gerak napas saat diam. Satu halaman dengan game, jadi LIVE Studio cukup menangkap 1 Chrome.
+
+- **Gerak mulut diperkirakan dari teks** (vokal = buka, spasi/tanda baca = tutup) mengikuti kecepatan TTS, karena volume suara Web Speech tidak bisa dibaca. Kalau browser mengirim event posisi kata (`boundary`), jadwalnya disinkronkan ulang.
+- **Subtitle:** kalimat yang diucapkan muncul di balon kata (berguna untuk penonton yang menonton tanpa suara).
+- **Admin → Host karakter:** tampil/sembunyi, subtitle, posisi (4 pojok; posisi atas dimulai di bawah HUD skor), ukuran 2×–5×.
+- **Aset:** `public/assets/host/pixelbyte.png`, berisi 4 frame 62×91 (tertutup, setengah, terbuka, kedip), dibuat dari `host_char/mouth.png` dengan script di `host_char/tools/` (Python + Pillow).
+
 ## Audio
 
 - **Efek suara** (tembak, kena, ledakan, join, countdown 10 detik terakhir, ronde mulai/selesai, sudden death) disintesis langsung di browser, jadi tidak perlu file aset.
-- **Lagu latar**: buka Admin, masuk ke kartu **Audio**, upload file (`mp3/ogg/wav/m4a/aac/opus/flac/webm`, maks 40 MB), lalu klik ▶. Lagu disimpan di `data/music/` (ikut volume Docker). Kalau lagunya lebih dari satu, playlist berputar otomatis (urut atau acak).
+- **Lagu latar**: buka Admin, masuk ke kartu **Audio**, upload file (`mp3/ogg/wav/m4a/aac/opus/flac/webm`, maks 200 MB, atur lewat `MUSIC_MAX_MB`), lalu klik ▶. Lagu disimpan di `data/music/` (ikut volume Docker). Kalau lagunya lebih dari satu, playlist berputar otomatis (urut atau acak).
 - **Lagu selalu lebih pelan dari efek.** Jalur lagu: limiter (menormalkan lagu keras/pelan) → gain yang dibatasi relatif ke volume efek → ducking otomatis saat ledakan/ronde mulai/selesai. Hasil ukur di Chrome dengan lagu full-scale: lagu −24 dB RMS, tembak −18.5, ledakan & ronde ±−10.
 - **OBS**: centang *Control audio via OBS* di Browser Source. Di browser biasa, klik halaman game sekali untuk mengaktifkan suara (ada indikator 🔇).
 

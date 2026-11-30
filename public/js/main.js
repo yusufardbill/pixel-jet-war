@@ -5,6 +5,7 @@ import { Game } from './game.js';
 import { Renderer } from './render.js';
 import { audio } from './audio.js';
 import { createBrowserVoice, listVoices } from './voice.js';
+import { Host } from './host.js';
 
 const STEP = 1 / 60;
 const params = new URLSearchParams(location.search);
@@ -20,7 +21,16 @@ audio.init();
 game.onSound = (name, data) => audio.play(name, data);
 
 // Komentator suara (Web Speech API, gratis). Diatur dari Admin → kartu "Komentator".
-const voice = createBrowserVoice({ onDuck: (on) => audio.setVoiceDuck(on) });
+// Host karakter (PixelByte) di pojok layar; mulutnya ikut suara komentator.
+const host = new Host();
+const voice = createBrowserVoice({
+  onDuck: (on) => audio.setVoiceDuck(on),
+  onTalk: (e) => {
+    if (e.type === 'start') host.speakStart(e.text, e.rate);
+    else if (e.type === 'boundary') host.boundary(e.charIndex);
+    else host.speakEnd();
+  },
+});
 game.onVoice = (type, data) => {
   voice.announcer.mode = game.mode;
   if (type === 'newRound') return voice.announcer.newRound();
@@ -68,6 +78,7 @@ socket.on('audio:state', (s) => {
     pitch: s.voicePitch,
     voiceName: s.voiceName,
   });
+  host.apply({ enabled: s.hostEnabled, pos: s.hostPos, scale: s.hostScale, subtitle: s.hostSubtitle });
 });
 socket.on('voice:test', (text) => voice.test(text));
 const reportVoices = () => socket.emit('voice:voices', listVoices());
@@ -102,7 +113,7 @@ function frame(t) {
     acc -= STEP;
   }
   voice.announcer.update();
-  renderer.draw(game, { dt, offline: !online, audioLocked: audio.locked, demo: CONFIG.SHOW_DEMO_TAG && online && !liveLinked });
+  renderer.draw(game, { dt, offline: !online, audioLocked: audio.locked, demo: CONFIG.SHOW_DEMO_TAG && online && !liveLinked, host });
 
   fpsFrames++;
   if (t - fpsT >= 500) {
@@ -118,3 +129,4 @@ requestAnimationFrame(frame);
 window.__game = game;
 window.__renderer = renderer;
 window.__audio = audio;
+window.__host = host;

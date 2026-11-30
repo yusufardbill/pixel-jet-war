@@ -142,6 +142,11 @@ let audioState = {
   voiceRate: 1.08,
   voicePitch: 1.05,
   voiceName: '',
+  // host karakter (PixelByte)
+  hostEnabled: true,
+  hostPos: 'br', // br | bl | tr | tl
+  hostScale: 3,
+  hostSubtitle: true,
   ...readJson(AUDIO_FILE, {}),
 };
 
@@ -180,6 +185,10 @@ export function patchAudioState(patch = {}) {
   if ('voiceRate' in patch) next.voiceRate = range(patch.voiceRate, 0.7, 1.5, next.voiceRate);
   if ('voicePitch' in patch) next.voicePitch = range(patch.voicePitch, 0.5, 1.6, next.voicePitch);
   if ('voiceName' in patch) next.voiceName = String(patch.voiceName || '').slice(0, 100);
+  if ('hostEnabled' in patch) next.hostEnabled = !!patch.hostEnabled;
+  if ('hostPos' in patch && ['br', 'bl', 'tr', 'tl'].includes(patch.hostPos)) next.hostPos = patch.hostPos;
+  if ('hostScale' in patch) next.hostScale = Math.round(range(patch.hostScale, 2, 5, next.hostScale));
+  if ('hostSubtitle' in patch) next.hostSubtitle = !!patch.hostSubtitle;
   if (next.playing && !next.track && tracks.length) next.track = tracks[0];
   audioState = next;
   try {

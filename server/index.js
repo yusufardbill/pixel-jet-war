@@ -187,23 +187,48 @@ app.get('/avatar/:userId', async (req, res) => {
 // ---------------------------------------------------------------------------
 app.use('/music', express.static(store.MUSIC_DIR, { fallthrough: false, maxAge: '1h' }));
 
-app.post(
-  '/api/music',
-  requireToken,
-  express.raw({ type: () => true, limit: '40mb' }),
-  (req, res) => {
-    const name = store.safeTrackName(req.query.name);
-    if (!name) return res.status(400).json({ error: `Format tidak didukung. Pakai: ${store.MUSIC_EXT.join(', ')}` });
-    if (!req.body?.length) return res.status(400).json({ error: 'File kosong' });
-    fs.writeFileSync(path.join(store.MUSIC_DIR, name), req.body);
+// Upload di-stream ke file sementara lalu di-rename, jadi file besar (mix DJ 1 jam ±100 MB) tidak makan RAM.
+app.post('/api/music', requireToken, (req, res) => {
+  const name = store.safeTrackName(req.query.name);
+  if (!name) return res.status(400).json({ error: `Format tidak didukung. Pakai: ${store.MUSIC_EXT.join(', ')}` });
+  const max = config.musicMaxMb * 1024 * 1024;
+  const declared = Number(req.headers['content-length']);
+  if (declared > max) {
+    res.set('Connection', 'close');
+    return res.status(413).json({ error: `File terlalu besar (${(declared / 1048576).toFixed(0)} MB, maks ${config.musicMaxMb} MB)` });
+  }
+  fs.mkdirSync(store.MUSIC_DIR, { recursive: true });
+  const tmp = path.join(store.MUSIC_DIR, `.upload-${crypto.randomBytes(6).toString('hex')}`);
+  const out = fs.createWriteStream(tmp);
+  let size = 0;
+  let failed = false;
+  const fail = (code, error) => {
+    if (failed) return;
+    failed = true;
+    req.unpipe(out);
+    out.destroy();
+    fs.rm(tmp, { force: true }, () => {});
+    if (!res.headersSent) res.set('Connection', 'close').status(code).json({ error });
+  };
+  req.on('data', (chunk) => {
+    size += chunk.length;
+    if (size > max) fail(413, `File terlalu besar (maks ${config.musicMaxMb} MB)`);
+  });
+  req.on('aborted', () => fail(400, 'Upload terputus'));
+  out.on('error', (e) => fail(500, `Gagal menyimpan: ${e.message}`));
+  out.on('finish', () => {
+    if (failed) return;
+    if (!size) return fail(400, 'File kosong');
+    try {
+      fs.renameSync(tmp, path.join(store.MUSIC_DIR, name));
+    } catch (e) {
+      return fail(500, `Gagal menyimpan: ${e.message}`);
+    }
+    console.log(`[music] upload ${name} (${(size / 1048576).toFixed(1)} MB)`);
     broadcastAudio();
     res.json({ ok: true, name });
-  },
-);
-
-app.use((err, _req, res, next) => {
-  if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'File terlalu besar (maks 40 MB)' });
-  next(err);
+  });
+  req.pipe(out);
 });
 
 function broadcastAudio(state = store.getAudioState()) {

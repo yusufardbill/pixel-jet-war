@@ -6,6 +6,7 @@ import { requestAvatar } from './avatars.js';
 import { CoopDirector } from './coop.js';
 import { PERSONALITIES, rollPersonality, chooseBotTarget, updateBotFire } from './botai.js';
 import { giftTier } from './gifts.js';
+import { isRudeName } from './voice.js';
 
 const DEG = Math.PI / 180;
 const other = (t) => (t === 'A' ? 'B' : 'A');
@@ -721,7 +722,7 @@ export class Game {
         this.lastTickSec = null;
         this.sound('suddenDeath');
         this.voice('suddenDeath');
-        this.banners.push({ text: 'SUDDEN DEATH! KILL PERTAMA MENANG', until: this.time + 3000, big: true });
+        this.banners.push({ text: 'PENENTUAN! POIN PERTAMA MENANG', until: this.time + 3000, big: true });
       } else {
         this.endRound(this.scores.A > this.scores.B ? 'A' : 'B');
       }
@@ -761,7 +762,7 @@ export class Game {
           this.announce(`${who} ACE! ✈✈✈`, { team: shooter.team, priority: 3 });
           this.voice('streak5', vd);
         } else if (s >= 8 && s % 4 === 0) {
-          this.announce(`${who} TAK TERHENTIKAN! ${s} KILL`, { team: shooter.team, priority: 3 });
+          this.announce(`${who} TAK TERHENTIKAN! ${s} BERUNTUN`, { team: shooter.team, priority: 3 });
           this.voice('streak8', vd);
         } else if (!this.firstBloodDone) {
           this.voice('firstBlood', vd);
@@ -780,8 +781,10 @@ export class Game {
 
     this.killfeed.push({
       killer: bullet.ownerName,
+      killerIsBot: !!bullet.ownerIsBot,
       killerTeam: bullet.team,
       victim: victim.uniqueId,
+      victimIsBot: !!victim.isBot, // penonton asli tidak disebut namanya sebagai korban
       victimTeam: victim.team,
       until: this.time + CONFIG.KILLFEED_TTL_MS,
     });
@@ -801,8 +804,11 @@ export class Game {
       this.endRound('A');
       return;
     }
-    if (!victim.isBot) {
-      this.banners.push({ text: `@${short(victim.uniqueId)} tertembak! Komen JOIN buat balik`, until: this.time + 3000 });
+    // Penonton yang pesawatnya jatuh TIDAK disebut namanya di layar (dipermalukan di depan umum
+    // = risiko "Harassment and Bullying"). Cukup info umum, maksimal sekali per 12 dtk.
+    if (!victim.isBot && this.time >= (this.rejoinHintAt || 0)) {
+      this.rejoinHintAt = this.time + 12000;
+      this.banners.push({ text: 'Pesawatmu jatuh? Komen JOIN buat terbang lagi', until: this.time + 3000 });
       while (this.banners.length > 2) this.banners.shift();
     }
 
@@ -1089,5 +1095,7 @@ function newStats(uniqueId, team) {
 
 export function short(name, n = 12) {
   name = String(name || '');
+  // nama kasar tidak ditampilkan utuh di layar (live bisa dibatasi karena teks di layar)
+  if (isRudeName(name)) name = name.slice(0, 2) + '•••';
   return name.length > n ? name.slice(0, n - 1) + '…' : name;
 }
